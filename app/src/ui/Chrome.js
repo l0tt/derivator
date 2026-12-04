@@ -19,7 +19,7 @@ export function Header({ ble, devMode, onPiMenu, right }) {
   );
 }
 
-export function StatusFooter({ ble, stats, lastSync, syncing, dummyServer, onSync, onTestBuzz }) {
+export function StatusFooter({ ble, stats, lastSync, syncing, dummyServer, onSync, onTestBuzz, onShowData }) {
   return (
     <View style={styles.footer}>
       <View style={styles.row}>
@@ -43,6 +43,13 @@ export function StatusFooter({ ble, stats, lastSync, syncing, dummyServer, onSyn
             {syncing ? <ActivityIndicator size="small" color={C.muted} /> : <Text style={styles.link}>Sync</Text>}
           </Pressable>
         </View>
+      </View>
+      <View style={styles.sep} />
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>Route data</Text>
+        <Pressable onPress={onShowData} hitSlop={10}>
+          <Text style={styles.link}>View</Text>
+        </Pressable>
       </View>
       <View style={styles.sep} />
       <View style={styles.row}>

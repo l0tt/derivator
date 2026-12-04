@@ -4,15 +4,16 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
 import { getStats, getActiveTrack, getMeta } from './src/db';
-import { startTracking, stopTracking, isTracking } from './src/tracking';
+import { startTracking, stopTracking, stopRecordingOnly, isTracking } from './src/tracking';
 import { syncNow, isDummyServer } from './src/sync';
 import { requestAlertPermission } from './src/alert';
-import { setNavigation, clearNavigation, getNavRoute, getNavState, deliverCue } from './src/navigation';
+import { setNavigation, clearNavigation, markNavigationStopped, getNavRoute, getNavState, deliverCue } from './src/navigation';
 import * as Ble from './src/ble';
 import { C } from './src/ui/theme';
 import ConnectScreen from './src/screens/ConnectScreen';
 import PlanScreen from './src/screens/PlanScreen';
 import NavigateScreen from './src/screens/NavigateScreen';
+import DataScreen from './src/screens/DataScreen';
 
 export default function App() {
   const [ble, setBle] = useState({ status: 'idle', lastEvent: null });
@@ -27,6 +28,7 @@ export default function App() {
   const [stats, setStats] = useState({ totalPoints: 0, unsyncedPoints: 0 });
   const [lastSync, setLastSync] = useState(null);
   const [syncing, setSyncing] = useState(false);
+  const [showData, setShowData] = useState(false); // testing: view recorded route + payload
   const busy = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -96,7 +98,14 @@ export default function App() {
   const onStop = () =>
     Alert.alert('Stop navigation?', 'The route recorded so far is kept.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Stop', style: 'destructive', onPress: guarded(stopTracking) },
+      {
+        text: 'Stop',
+        style: 'destructive',
+        onPress: guarded(async () => {
+          await stopRecordingOnly();
+          await markNavigationStopped(); // → end screen with "View route data"
+        }),
+      },
     ]);
 
   const onSync = async () => {
@@ -128,7 +137,8 @@ export default function App() {
     );
   };
 
-  const navigating = !!navRoute && (recording || navState?.arrow === 'arrived');
+  const ended = navState?.arrow === 'arrived' || navState?.arrow === 'stopped';
+  const navigating = !!navRoute && (recording || ended);
   let screen;
   if (!unlocked && !devMode) {
     screen = (
@@ -141,6 +151,8 @@ export default function App() {
         onStopRecording={guarded(stopTracking)}
       />
     );
+  } else if (showData) {
+    screen = <DataScreen onClose={() => setShowData(false)} />;
   } else if (navigating) {
     screen = (
       <NavigateScreen
@@ -148,6 +160,7 @@ export default function App() {
         nav={navState}
         onStop={onStop}
         onDone={guarded(clearNavigation)}
+        onShowData={() => setShowData(true)}
       />
     );
   } else {
@@ -157,7 +170,7 @@ export default function App() {
         devMode={devMode}
         onPiMenu={onPiMenu}
         onStart={onStart}
-        footer={{ stats, lastSync, syncing, dummyServer: isDummyServer(), onSync, onTestBuzz: onTestCue }}
+        footer={{ stats, lastSync, syncing, dummyServer: isDummyServer(), onSync, onTestBuzz: onTestCue, onShowData: () => setShowData(true) }}
       />
     );
   }

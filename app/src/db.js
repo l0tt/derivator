@@ -157,6 +157,21 @@ export async function markSynced(ids) {
   await db.runAsync(`UPDATE points SET synced = 1 WHERE id IN (${placeholders})`, ...ids);
 }
 
+/** All points of one recording, in order. */
+export async function getPointsForTrack(trackId) {
+  const db = await getDb();
+  return db.getAllAsync('SELECT * FROM points WHERE track_id = ? ORDER BY ts, id', trackId);
+}
+
+/** Most recent recording that has at least one point (finished or still running). */
+export async function getLatestTrackWithPoints() {
+  const db = await getDb();
+  return db.getFirstAsync(
+    `SELECT t.* FROM tracks t WHERE EXISTS (SELECT 1 FROM points p WHERE p.track_id = t.id)
+     ORDER BY t.id DESC LIMIT 1`
+  );
+}
+
 export async function getStats() {
   const db = await getDb();
   const total = await db.getFirstAsync('SELECT COUNT(*) AS n FROM points');

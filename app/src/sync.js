@@ -11,7 +11,7 @@ export const isDummyServer = () => SERVER_URL === 'dummy';
  *   { "device": "iphone", "points": [ {id, track_id, ts, lat, lon, alt, accuracy, speed, heading} ] }
  *   ts = Unix time in milliseconds. Any 2xx marks the batch as uploaded.
  */
-function buildBody(points) {
+export function buildBody(points) {
   return {
     device: 'iphone',
     points: points.map(({ synced, ...p }) => p),

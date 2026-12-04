@@ -54,7 +54,7 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
   await maybeAutoSync();
 });
 
-async function stopRecordingOnly() {
+export async function stopRecordingOnly() {
   if (await isTracking()) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
   await endTrack();
 }

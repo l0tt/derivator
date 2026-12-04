@@ -31,6 +31,12 @@ export async function setNavigation(dest, route) {
   });
 }
 
+/** Navigation stopped by the user: keep it so the end screen (and route data) can be shown. */
+export async function markNavigationStopped() {
+  const state = (await getNavState()) || {};
+  await saveNavState({ ...state, arrow: 'stopped' });
+}
+
 export async function clearNavigation() {
   await setMeta('navRoute', '');
   await setMeta('navState', '');
@@ -66,7 +72,7 @@ export async function updateNavigation(location) {
   const nav = await getNavRoute();
   if (!nav) return false;
   const state = (await getNavState()) || { seg: 0, lastCue: null, lastRerouteAt: 0 };
-  if (state.arrow === 'arrived') return true;
+  if (state.arrow === 'arrived' || state.arrow === 'stopped') return true;
 
   const pos = { lat: location.coords.latitude, lon: location.coords.longitude };
   let p = computeProgress(nav.route, pos, state.seg);
