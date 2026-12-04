@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "PiTrack",
+    "slug": "pitrack",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.omarhussein.pitrack",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "location",
+          "bluetooth-central",
+          "fetch"
+        ]
+      }
+    },
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "PiTrack records your route in the background, even when the screen is locked.",
+          "locationWhenInUsePermission": "PiTrack records your route.",
+          "isIosBackgroundLocationEnabled": true
+        }
+      ],
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": true,
+          "modes": [
+            "central"
+          ],
+          "bluetoothAlwaysPermission": "PiTrack connects to your Raspberry Pi over Bluetooth."
+        }
+      ],
+      "expo-sqlite",
+      "expo-dev-client",
+      "./plugins/withoutPushEntitlement"
+    ]
+  }
+}

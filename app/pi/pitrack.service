@@ -1,0 +1,16 @@
+[Unit]
+Description=PiTrack BLE server
+After=bluetooth.target
+Requires=bluetooth.target
+
+[Service]
+Type=simple
+# adjust user/path if your username is not "pi"
+User=root
+WorkingDirectory=/home/pi/pitrack
+ExecStart=/home/pi/pitrack/venv/bin/python /home/pi/pitrack/pi_ble_server.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
