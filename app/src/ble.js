@@ -1,5 +1,5 @@
 import { BleManager, State } from 'react-native-ble-plx';
-import { PI_SERVICE_UUID, PI_EVENT_CHAR_UUID } from './config';
+import { PI_SERVICE_UUID, PI_EVENT_CHAR_UUID, PI_CMD_CHAR_UUID } from './config';
 import { getMeta, setMeta } from './db';
 import { buzz } from './alert';
 
@@ -19,6 +19,18 @@ function base64ToUtf8(b64) {
     if (clean[i + 3] !== undefined) bytes.push(n & 255);
   }
   return decodeURIComponent(bytes.map((b) => '%' + b.toString(16).padStart(2, '0')).join(''));
+}
+
+function utf8ToBase64(str) {
+  const bytes = unescape(encodeURIComponent(str)).split('').map((c) => c.charCodeAt(0));
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
+    out += B64[(n >> 18) & 63] + B64[(n >> 12) & 63];
+    out += i + 1 < bytes.length ? B64[(n >> 6) & 63] : '=';
+    out += i + 2 < bytes.length ? B64[n & 63] : '=';
+  }
+  return out;
 }
 
 // ---------- state shared with the UI ----------
@@ -54,16 +66,25 @@ const manager = new BleManager({
   },
 });
 
-function waitForPoweredOn() {
+// Resolves true once Bluetooth is on. With a timeout, resolves false if it stays off.
+function waitForPoweredOn(timeoutMs = 0) {
   return new Promise((resolve) => {
+    let timer = null;
     const sub = manager.onStateChange((s) => {
       if (s === State.PoweredOn) {
+        if (timer) clearTimeout(timer);
         sub.remove();
         resolve(true);
       } else if (s === State.PoweredOff || s === State.Unauthorized) {
         setStatus('bluetooth-off');
       }
     }, true);
+    if (timeoutMs > 0) {
+      timer = setTimeout(() => {
+        sub.remove();
+        resolve(false);
+      }, timeoutMs);
+    }
   });
 }
 
@@ -131,7 +152,10 @@ async function reconnect() {
 /** Scan for the Pi (by service UUID) and connect to the first one found. */
 export async function scanAndConnect() {
   userDisconnected = false;
-  await waitForPoweredOn();
+  if (!(await waitForPoweredOn(4000))) {
+    setStatus('bluetooth-off');
+    return { ok: false, reason: 'Bluetooth is off or not allowed. Turn it on and allow PiTrack in Settings.' };
+  }
   setStatus('scanning');
   return new Promise((resolve) => {
     const stopTimer = setTimeout(() => {
@@ -172,12 +196,35 @@ export async function autoConnect() {
   reconnect();
 }
 
+export const isConnected = () => status === 'connected' && !!device;
+
+/**
+ * Send a JSON message to the Pi, e.g. {"type":"nav","dir":"left"}.
+ * Returns true if the Pi received it, false if not connected or the write failed.
+ */
+export async function sendToPi(message) {
+  if (!isConnected()) return false;
+  try {
+    await device.writeCharacteristicWithResponseForService(
+      PI_SERVICE_UUID,
+      PI_CMD_CHAR_UUID,
+      utf8ToBase64(JSON.stringify(message))
+    );
+    return true;
+  } catch (e) {
+    console.warn('sendToPi failed', e?.message);
+    return false;
+  }
+}
+
 export async function disconnect() {
   userDisconnected = true;
   monitorSub?.remove();
-  if (device) {
+  // also cancels a pending reconnect attempt (device may still be null then)
+  const id = device?.id || (await getMeta('piDeviceId'));
+  if (id) {
     try {
-      await manager.cancelDeviceConnection(device.id);
+      await manager.cancelDeviceConnection(id);
     } catch {}
   }
   device = null;

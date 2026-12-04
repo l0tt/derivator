@@ -1,22 +1,15 @@
-import { getSettings, getUnsyncedPoints, markSynced, getMeta, setMeta } from './db';
-import { SYNC_BATCH_SIZE, AUTO_SYNC_INTERVAL_MS } from './config';
+import { getUnsyncedPoints, markSynced, getMeta, setMeta } from './db';
+import { SERVER_URL, SERVER_TOKEN, SYNC_BATCH_SIZE, AUTO_SYNC_INTERVAL_MS } from './config';
 
 let syncing = false;
 
+export const isDummyServer = () => SERVER_URL === 'dummy';
+
 /**
- * Upload all unsynced points to your server in batches.
- *
- * Request:  POST <serverUrl>
- *           Content-Type: application/json
- *           Authorization: Bearer <serverToken>   (only if a token is set)
- * Body:     { "device": "iphone", "points": [ {id, track_id, ts, lat, lon, alt,
- *             accuracy, speed, heading}, ... ] }
- *           ts = Unix time in milliseconds.
- *
- * Any 2xx response counts as success and marks the batch as synced.
- * Points are only marked after the server confirms, so nothing is lost offline.
- *
- * If your server expects a different format, change buildBody() below.
+ * Request body for the server. Adapt this when the real API exists.
+ *   POST <SERVER_URL>, JSON:
+ *   { "device": "iphone", "points": [ {id, track_id, ts, lat, lon, alt, accuracy, speed, heading} ] }
+ *   ts = Unix time in milliseconds. Any 2xx marks the batch as uploaded.
  */
 function buildBody(points) {
   return {
@@ -25,37 +18,42 @@ function buildBody(points) {
   };
 }
 
+// Simulated server: accepts everything after a short delay. Nothing leaves the phone.
+async function sendToDummy(body) {
+  await new Promise((r) => setTimeout(r, 400));
+  console.log(`[dummy server] received ${body.points.length} points`);
+  return { ok: true, status: 200 };
+}
+
+async function sendToServer(body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (SERVER_TOKEN) headers.Authorization = `Bearer ${SERVER_TOKEN}`;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    return await fetch(SERVER_URL, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** Upload all points not yet uploaded, in batches. Points are only marked after the server confirms. */
 export async function syncNow() {
   if (syncing) return { ok: false, reason: 'already running' };
-  const { serverUrl, serverToken } = await getSettings();
-  if (!serverUrl) return { ok: false, reason: 'no server URL set' };
-
   syncing = true;
   let sent = 0;
   try {
     while (true) {
       const batch = await getUnsyncedPoints(SYNC_BATCH_SIZE);
       if (!batch.length) break;
-
-      const headers = { 'Content-Type': 'application/json' };
-      if (serverToken) headers.Authorization = `Bearer ${serverToken}`;
-
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 20000);
-      let res;
-      try {
-        res = await fetch(serverUrl, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(buildBody(batch)),
-          signal: controller.signal,
-        });
-      } finally {
-        clearTimeout(timeout);
-      }
-      if (!res.ok) {
-        return { ok: false, reason: `server answered ${res.status}`, sent };
-      }
+      const body = buildBody(batch);
+      const res = isDummyServer() ? await sendToDummy(body) : await sendToServer(body);
+      if (!res.ok) return { ok: false, reason: `server answered ${res.status}`, sent };
       await markSynced(batch.map((p) => p.id));
       sent += batch.length;
     }

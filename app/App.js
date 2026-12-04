@@ -1,62 +1,50 @@
-import { useEffect, useState, useCallback } from 'react';
-import {
-  SafeAreaView,
-  ScrollView,
-  View,
-  Text,
-  TextInput,
-  Pressable,
-  StyleSheet,
-  Alert,
-  AppState,
-  useColorScheme,
-} from 'react-native';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import { Alert, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 
-import { getStats, getSettings, saveSettings, getActiveTrack, getMeta } from './src/db';
+import { getStats, getActiveTrack, getMeta } from './src/db';
 import { startTracking, stopTracking, isTracking } from './src/tracking';
-import { syncNow } from './src/sync';
-import { buzz, requestAlertPermission } from './src/alert';
+import { syncNow, isDummyServer } from './src/sync';
+import { requestAlertPermission } from './src/alert';
+import { setNavigation, clearNavigation, getNavRoute, getNavState, deliverCue } from './src/navigation';
 import * as Ble from './src/ble';
-
-const STATUS_LABEL = {
-  idle: 'Not connected',
-  scanning: 'Searching for Pi…',
-  connecting: 'Connecting…',
-  connected: 'Connected',
-  reconnecting: 'Lost – reconnecting…',
-  'bluetooth-off': 'Bluetooth is off',
-};
+import { C } from './src/ui/theme';
+import ConnectScreen from './src/screens/ConnectScreen';
+import PlanScreen from './src/screens/PlanScreen';
+import NavigateScreen from './src/screens/NavigateScreen';
 
 export default function App() {
-  const dark = useColorScheme() === 'dark';
-  const c = dark ? colors.dark : colors.light;
-
   const [ble, setBle] = useState({ status: 'idle', lastEvent: null });
-  const [tracking, setTracking] = useState(false);
+  const [unlocked, setUnlocked] = useState(false); // gate: true once the Pi has connected
+  const [devMode, setDevMode] = useState(false);  // gate bypass for testing without a Pi
+  const [connectError, setConnectError] = useState(null);
+
+  const [recording, setRecording] = useState(false);
   const [track, setTrack] = useState(null);
-  const [stats, setStats] = useState({ totalPoints: 0, unsyncedPoints: 0, tracks: 0 });
+  const [navRoute, setNavRoute] = useState(null);
+  const [navState, setNavState] = useState(null);
+  const [stats, setStats] = useState({ totalPoints: 0, unsyncedPoints: 0 });
   const [lastSync, setLastSync] = useState(null);
-  const [settings, setSettings] = useState(null);
-  const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
+  const busy = useRef(false);
 
   const refresh = useCallback(async () => {
-    setTracking(await isTracking());
+    setRecording(await isTracking());
     setTrack(await getActiveTrack());
+    setNavRoute(await getNavRoute());
+    setNavState(await getNavState());
     setStats(await getStats());
     const ls = await getMeta('lastSyncAt');
     setLastSync(ls ? Number(ls) : null);
   }, []);
 
   useEffect(() => {
-    (async () => {
-      setSettings(await getSettings());
-      await requestAlertPermission();
-      await refresh();
-      Ble.autoConnect();
-    })();
+    requestAlertPermission();
+    refresh();
+    Ble.autoConnect();
     const unsub = Ble.subscribe(setBle);
-    const timer = setInterval(refresh, 3000);
+    const timer = setInterval(refresh, 1000);
     const appSub = AppState.addEventListener('change', (s) => s === 'active' && refresh());
     return () => {
       unsub();
@@ -65,175 +53,121 @@ export default function App() {
     };
   }, [refresh]);
 
-  const run = async (fn) => {
-    setBusy(true);
+  // gate: open once connected; close only if the connection is really gone
+  useEffect(() => {
+    if (ble.status === 'connected') {
+      setUnlocked(true);
+      setConnectError(null);
+    } else if (ble.status === 'idle' || ble.status === 'bluetooth-off') {
+      setUnlocked(false);
+    }
+  }, [ble.status]);
+
+  const guarded = (fn) => async (...args) => {
+    if (busy.current) return;
+    busy.current = true;
     try {
-      await fn();
+      return await fn(...args);
     } finally {
-      setBusy(false);
+      busy.current = false;
       refresh();
     }
   };
 
-  const onConnect = () =>
-    run(async () => {
-      const r = await Ble.scanAndConnect();
-      if (!r.ok) Alert.alert('Raspberry Pi', r.reason);
-    });
+  const onConnect = guarded(async () => {
+    setConnectError(null);
+    if (ble.status === 'reconnecting') await Ble.disconnect();
+    const r = await Ble.scanAndConnect();
+    if (r.ok) setDevMode(false);
+    else setConnectError(r.reason);
+  });
 
-  const onToggleTracking = () =>
-    run(async () => {
-      if (tracking) {
-        await stopTracking();
-      } else {
-        const r = await startTracking();
-        if (!r.ok) Alert.alert('Location', r.reason);
-      }
-    });
+  // returns an error message, or null on success
+  const onStart = guarded(async (dest, route) => {
+    await setNavigation(dest, route);
+    const r = await startTracking();
+    if (!r.ok) {
+      await clearNavigation();
+      return r.reason;
+    }
+    return null;
+  });
 
-  const onSync = () =>
-    run(async () => {
-      const r = await syncNow();
-      Alert.alert('Sync', r.ok ? `Uploaded ${r.sent} points.` : `Failed: ${r.reason}`);
-    });
+  const onStop = () =>
+    Alert.alert('Stop navigation?', 'The route recorded so far is kept.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Stop', style: 'destructive', onPress: guarded(stopTracking) },
+    ]);
 
-  const onSaveSettings = () =>
-    run(async () => {
-      await saveSettings(settings);
-      Alert.alert('Settings', 'Saved. The vibration distance applies to the next track.');
-    });
+  const onSync = async () => {
+    setSyncing(true);
+    const r = await syncNow();
+    setSyncing(false);
+    refresh();
+    if (!r.ok && r.reason !== 'already running') Alert.alert('Upload failed', r.reason);
+  };
 
-  const connected = ble.status === 'connected';
+  // plays "left", then "right" – on the Pi if connected, otherwise on the phone
+  const onTestCue = async () => {
+    await deliverCue('left', 30);
+    setTimeout(() => deliverCue('right', 30), 1500);
+  };
+
+  const onPiMenu = () => {
+    const connected = ble.status === 'connected';
+    const buttons = connected || ble.status === 'reconnecting'
+      ? [
+          { text: 'Disconnect', style: 'destructive', onPress: () => Ble.disconnect() },
+          { text: 'Forget this Pi', style: 'destructive', onPress: () => Ble.forgetPi() },
+        ]
+      : [{ text: 'Exit dev mode', onPress: () => setDevMode(false) }];
+    Alert.alert(
+      'Raspberry Pi',
+      connected ? 'Connected – cues go to the Pi.' : devMode ? 'Dev mode – cues vibrate the phone.' : 'Reconnecting…',
+      [...buttons, { text: 'Cancel', style: 'cancel' }]
+    );
+  };
+
+  const navigating = !!navRoute && (recording || navState?.arrow === 'arrived');
+  let screen;
+  if (!unlocked && !devMode) {
+    screen = (
+      <ConnectScreen
+        status={ble.status}
+        error={connectError}
+        onConnect={onConnect}
+        onDevMode={() => setDevMode(true)}
+        recording={recording}
+        onStopRecording={guarded(stopTracking)}
+      />
+    );
+  } else if (navigating) {
+    screen = (
+      <NavigateScreen
+        dest={navRoute.dest}
+        nav={navState}
+        onStop={onStop}
+        onDone={guarded(clearNavigation)}
+      />
+    );
+  } else {
+    screen = (
+      <PlanScreen
+        ble={ble}
+        devMode={devMode}
+        onPiMenu={onPiMenu}
+        onStart={onStart}
+        footer={{ stats, lastSync, syncing, dummyServer: isDummyServer(), onSync, onTestBuzz: onTestCue }}
+      />
+    );
+  }
 
   return (
-    <SafeAreaView style={[styles.root, { backgroundColor: c.bg }]}>
-      <StatusBar style={dark ? 'light' : 'dark'} />
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: c.text }]}>PiTrack</Text>
-
-        {/* ---------- Raspberry Pi ---------- */}
-        <Card c={c} title="Raspberry Pi">
-          <Row c={c} label="Status" value={STATUS_LABEL[ble.status] || ble.status}
-               valueColor={connected ? c.ok : ble.status === 'reconnecting' ? c.warn : c.muted} />
-          {ble.lastEvent && (
-            <Row c={c} label="Last signal"
-                 value={`${ble.lastEvent.type}${ble.lastEvent.msg ? ': ' + ble.lastEvent.msg : ''} · ${time(ble.lastEvent.at)}`} />
-          )}
-          <View style={styles.btnRow}>
-            {connected || ble.status === 'reconnecting' ? (
-              <Btn c={c} label="Disconnect" onPress={() => run(Ble.disconnect)} secondary />
-            ) : (
-              <Btn c={c} label="Connect" onPress={onConnect} disabled={busy} />
-            )}
-            <Btn c={c} label="Forget Pi" onPress={() => run(Ble.forgetPi)} secondary />
-          </View>
-        </Card>
-
-        {/* ---------- Tracking ---------- */}
-        <Card c={c} title="Route recording">
-          <Row c={c} label="Recording" value={tracking ? 'On (background OK)' : 'Off'}
-               valueColor={tracking ? c.ok : c.muted} />
-          {track && (
-            <Row c={c} label="This track" value={`${(track.distance_m / 1000).toFixed(2)} km`} />
-          )}
-          <Row c={c} label="Points stored" value={String(stats.totalPoints)} />
-          <Btn c={c} label={tracking ? 'Stop recording' : 'Start recording'}
-               onPress={onToggleTracking} disabled={busy} danger={tracking} />
-        </Card>
-
-        {/* ---------- Sync ---------- */}
-        <Card c={c} title="Upload to server">
-          <Row c={c} label="Waiting to upload" value={String(stats.unsyncedPoints)} />
-          <Row c={c} label="Last upload" value={lastSync ? new Date(lastSync).toLocaleString() : '—'} />
-          <Btn c={c} label="Upload now" onPress={onSync} disabled={busy} />
-        </Card>
-
-        {/* ---------- Settings ---------- */}
-        {settings && (
-          <Card c={c} title="Settings">
-            <Field c={c} label="Server URL" placeholder="https://…/api/points"
-                   value={settings.serverUrl}
-                   onChangeText={(v) => setSettings({ ...settings, serverUrl: v.trim() })} />
-            <Field c={c} label="Token (optional)" placeholder="Bearer token" secure
-                   value={settings.serverToken}
-                   onChangeText={(v) => setSettings({ ...settings, serverToken: v.trim() })} />
-            <Field c={c} label="Vibrate every … meters (0 = off)" keyboard="number-pad"
-                   value={settings.vibrateEveryMeters}
-                   onChangeText={(v) => setSettings({ ...settings, vibrateEveryMeters: v.replace(/\D/g, '') })} />
-            <View style={styles.btnRow}>
-              <Btn c={c} label="Save" onPress={onSaveSettings} />
-              <Btn c={c} label="Test vibration" onPress={() => buzz('alert', 'Test')} secondary />
-            </View>
-          </Card>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+    <SafeAreaProvider>
+      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
+        <StatusBar style="light" />
+        {screen}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
-
-const time = (ts) => new Date(ts).toLocaleTimeString();
-
-function Card({ c, title, children }) {
-  return (
-    <View style={[styles.card, { backgroundColor: c.card }]}>
-      <Text style={[styles.cardTitle, { color: c.text }]}>{title}</Text>
-      {children}
-    </View>
-  );
-}
-
-function Row({ c, label, value, valueColor }) {
-  return (
-    <View style={styles.row}>
-      <Text style={[styles.label, { color: c.muted }]}>{label}</Text>
-      <Text style={[styles.value, { color: valueColor || c.text }]} numberOfLines={2}>{value}</Text>
-    </View>
-  );
-}
-
-function Btn({ c, label, onPress, disabled, secondary, danger }) {
-  const bg = secondary ? 'transparent' : danger ? c.danger : c.accent;
-  return (
-    <Pressable onPress={onPress} disabled={disabled}
-      style={({ pressed }) => [styles.btn, {
-        backgroundColor: bg, borderColor: secondary ? c.border : bg,
-        opacity: disabled ? 0.5 : pressed ? 0.7 : 1,
-      }]}>
-      <Text style={[styles.btnText, { color: secondary ? c.text : '#fff' }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
-function Field({ c, label, value, onChangeText, placeholder, secure, keyboard }) {
-  return (
-    <View style={{ marginBottom: 12 }}>
-      <Text style={[styles.label, { color: c.muted, marginBottom: 4 }]}>{label}</Text>
-      <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder}
-        placeholderTextColor={c.muted} secureTextEntry={secure} keyboardType={keyboard || 'default'}
-        autoCapitalize="none" autoCorrect={false}
-        style={[styles.input, { color: c.text, borderColor: c.border }]} />
-    </View>
-  );
-}
-
-const colors = {
-  light: { bg: '#f2f2f7', card: '#fff', text: '#111', muted: '#6b6b70', border: '#d1d1d6',
-           accent: '#0a7cff', danger: '#e5484d', ok: '#1f9d55', warn: '#d97706' },
-  dark:  { bg: '#000', card: '#1c1c1e', text: '#f2f2f7', muted: '#98989f', border: '#3a3a3c',
-           accent: '#0a84ff', danger: '#ff5a5f', ok: '#30d158', warn: '#ffb020' },
-};
-
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-  scroll: { padding: 16, paddingBottom: 48 },
-  title: { fontSize: 32, fontWeight: '700', marginBottom: 16, marginTop: 8 },
-  card: { borderRadius: 14, padding: 16, marginBottom: 16 },
-  cardTitle: { fontSize: 17, fontWeight: '600', marginBottom: 10 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6, gap: 12 },
-  label: { fontSize: 15 },
-  value: { fontSize: 15, fontWeight: '500', flexShrink: 1, textAlign: 'right' },
-  btnRow: { flexDirection: 'row', gap: 10 },
-  btn: { flex: 1, marginTop: 10, paddingVertical: 12, borderRadius: 10, alignItems: 'center', borderWidth: 1 },
-  btnText: { fontSize: 16, fontWeight: '600' },
-  input: { borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
-});

@@ -98,6 +98,13 @@ export async function getActiveTrack() {
   return db.getFirstAsync('SELECT * FROM tracks WHERE id = ?', Number(id));
 }
 
+export async function getLastFinishedTrack() {
+  const db = await getDb();
+  return db.getFirstAsync(
+    'SELECT * FROM tracks WHERE ended_at IS NOT NULL ORDER BY id DESC LIMIT 1'
+  );
+}
+
 export async function updateTrackProgress(trackId, distance, nextBuzz) {
   const db = await getDb();
   await db.runAsync(

@@ -23,10 +23,20 @@ export async function requestAlertPermission() {
   return status === 'granted';
 }
 
+async function pulses(n) {
+  for (let i = 0; i < n; i++) {
+    await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
+    if (i < n - 1) await new Promise((r) => setTimeout(r, 220));
+  }
+}
+
 const PATTERNS = {
   tap: async () => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium),
   success: async () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success),
   warning: async () => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning),
+  // navigation cues: count the pulses – 1 = left, 2 = right
+  left: async () => pulses(1),
+  right: async () => pulses(2),
   alert: async () => {
     // three strong pulses
     for (let i = 0; i < 3; i++) {

@@ -1,10 +1,11 @@
 # PiTrack
 
-A personal iPhone app that:
-- connects to a **Raspberry Pi over Bluetooth LE**
-- **vibrates** when the Pi sends a signal, and every N meters of your route
-- records your **GPS track in the background** (screen locked) and stores it **locally in SQLite**
-- **uploads** the points to your server and retries automatically when offline
+A personal iPhone app for haptic navigation:
+- **Step 1 – connect the Raspberry Pi** over Bluetooth LE (or use **Dev mode** to test without a Pi)
+- **Where to?** – search a destination, get a walking route from **OpenRouteService**
+- **Navigate** – the screen shows only an arrow: straight, left, right (40 m before the turn)
+- **Turn cues** go **to the Pi** when it is connected, otherwise the **phone vibrates**: 1 pulse = left, 2 pulses = right
+- the route is **recorded** (GPS, also with the screen locked), stored locally and uploaded to a server (dummy for now)
 
 ```
 pitrack/
@@ -96,10 +97,11 @@ and open the app on the phone. For a standalone version that runs without your c
 ---
 
 ## 3. First run
-1. Allow notifications (needed for vibration while the phone is locked).
-2. **Settings:** enter your server URL (and token if needed) → *Save*.
-3. **Connect** → the app finds the Pi and reconnects automatically from then on.
-4. **Start recording** → when asked about location, choose **"Always"**.
+1. Allow notifications and Bluetooth.
+2. **Connect** your Pi – or tap **Dev mode** to test without one.
+3. **Where to?** → type a destination → pick a result → **Start**.
+4. When iOS asks about location, choose **"Always"**.
+5. Follow the arrow. On arrival the recording stops by itself → **Done**.
 
 ---
 
@@ -132,3 +134,33 @@ The app uploads automatically about once a minute while recording, plus with *Up
 - Bluetooth keeps working in the background while recording is on (location keeps the app alive).
   If the Pi goes out of range, the app reconnects automatically when it's back.
 - Background GPS uses battery – expect noticeably more drain while recording.
+
+---
+
+## 6. Navigation setup (OpenRouteService key)
+
+1. Create a free account at https://openrouteservice.org/dev/#/signup and copy your API key.
+2. In the `app` folder create a file named **`.env.local`** with one line:
+   ```
+   EXPO_PUBLIC_ORS_KEY=paste-your-key-here
+   ```
+   This file is ignored by Git – **never commit the key**. Each developer uses their own.
+3. Rebuild the app (`npx expo run:ios --device … --configuration Release`). The key is built into the app.
+
+Walking is the default. For cycling, set `ORS_PROFILE = 'cycling-regular'` in `src/config.js`.
+
+## 7. Dev mode and turn cues
+
+- **Dev mode** (link on the connect screen) skips the Pi. The header shows a yellow **DEV** badge.
+- Turn cues: **Pi connected → sent to the Pi**, otherwise → **phone vibrates** (1 pulse left, 2 pulses right).
+  If the Pi is briefly out of range during navigation, the phone vibrates instead so no turn is missed.
+- The screen stays on while navigating. With the phone locked, phone cues arrive as a notification
+  (a single vibration, so left/right can't be told apart) – keep the app open in dev mode.
+- "Vibration · Test" on the start screen plays left, then right – on the Pi or the phone.
+
+**On the Pi**, cues arrive as JSON on a second Bluetooth characteristic:
+```json
+{"type": "nav", "dir": "left", "in_m": 30}      // dir: left | right | uturn | arrived
+```
+They are handled in `on_nav_cue()` in `pi/pi_ble_server.py` – that's where the bracelet control goes.
+For now it only logs `NAV CUE: LEFT (in 30 m)`.
