@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bracelet test</title>
+<style>
+  body { font-family: system-ui, sans-serif; max-width: 420px; margin: 20px auto; padding: 0 16px; }
+  button { font-size: 16px; padding: 12px; margin: 4px 0; width: 100%; border-radius: 8px; border: 1px solid #888; background: #f4f4f4; }
+  button:disabled { opacity: .4; }
+  #connect { background: #2563eb; color: #fff; border: none; }
+  #stop { background: #dc2626; color: #fff; border: none; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  input[type=range] { width: 100%; }
+  #status { margin: 10px 0; color: #555; }
+</style>
+</head>
+<body>
+<h2>Bracelet test</h2>
+<button id="connect">Connect</button>
+<div id="status">Not connected</div>
+
+<label>Intensity: <span id="iv">70</span> %</label>
+<input id="intensity" type="range" min="0" max="100" value="70">
+
+<label><input id="loop" type="checkbox"> Repeat until stopped</label>
+
+<label>Patterns</label>
+<div class="grid" id="patterns"></div>
+<button id="stop">Stop</button>
+
+<script>
+const SERVICE = "7a1e0001-5b6c-4d2e-9f10-6a7b8c9d0e1f";
+const COMMAND = "7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f";
+const NAMES = ["", "Short tap", "Double tap", "Triple fast", "Long buzz",
+               "Heartbeat", "Ramp up", "Ramp down", "Slow pulse", "Constant on"];
+let cmd = null;
+
+const $ = id => document.getElementById(id);
+const status = t => $("status").textContent = t;
+
+// Build pattern buttons 1-9
+NAMES.forEach((name, id) => {
+  if (!id) return;
+  const b = document.createElement("button");
+  b.textContent = id + " " + name;
+  b.onclick = () => send(id);
+  $("patterns").appendChild(b);
+});
+
+$("intensity").oninput = e => $("iv").textContent = e.target.value;
+$("stop").onclick = () => send(0);
+
+$("connect").onclick = async () => {
+  if (!navigator.bluetooth) { status("Web Bluetooth not available - use Chrome (Android/PC) or Bluefy (iPhone)"); return; }
+  try {
+    status("Searching...");
+    const dev = await navigator.bluetooth.requestDevice({
+      filters: [{ namePrefix: "Bracelet" }], optionalServices: [SERVICE] });
+    dev.addEventListener("gattserverdisconnected", () => { cmd = null; status("Disconnected"); });
+    const server = await dev.gatt.connect();
+    const svc = await server.getPrimaryService(SERVICE);
+    cmd = await svc.getCharacteristic(COMMAND);
+    status("Connected to " + dev.name);
+  } catch (e) { status("Error: " + e.message); }
+};
+
+// [pattern, intensity, repeat]  repeat 0 = loop until next command
+async function send(pattern) {
+  if (!cmd) { status("Connect first"); return; }
+  const intensity = +$("intensity").value;
+  const repeat = $("loop").checked ? 0 : 1;
+  try {
+    await cmd.writeValueWithoutResponse(new Uint8Array([pattern, intensity, repeat]));
+    status(pattern ? `Sent: ${NAMES[pattern]} @ ${intensity} %` : "Sent: stop");
+  } catch (e) { status("Send failed: " + e.message); }
+}
+</script>
+</body>
+</html>
