@@ -2,8 +2,8 @@ import MapView, { Polyline, Marker } from 'react-native-maps';
 import { View, StyleSheet } from 'react-native';
 import { C } from './theme';
 
-/** Recorded route on Apple Maps (dark), zoomed to fit. points: [{lat, lon}] */
-export default function RouteMap({ points }) {
+/** Recorded route on Apple Maps (dark), zoomed to fit. points/markers: [{lat, lon}] */
+export default function RouteMap({ points, markers = [] }) {
   const coords = points.map((p) => ({ latitude: p.lat, longitude: p.lon }));
   const lats = coords.map((c) => c.latitude);
   const lons = coords.map((c) => c.longitude);
@@ -24,12 +24,18 @@ export default function RouteMap({ points }) {
         <View style={[styles.dot, { backgroundColor: C.ok }]} />
       </Marker>
       <Marker coordinate={coords[coords.length - 1]} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false}>
-        <View style={[styles.dot, { backgroundColor: C.danger }]} />
+        <View style={[styles.dot, { backgroundColor: C.text }]} />
       </Marker>
+      {markers.map((m) => (
+        <Marker key={m.id} coordinate={{ latitude: m.lat, longitude: m.lon }} anchor={{ x: 0.5, y: 0.5 }} tracksViewChanges={false}>
+          <View style={styles.marker} />
+        </Marker>
+      ))}
     </MapView>
   );
 }
 
 const styles = StyleSheet.create({
   dot: { width: 16, height: 16, borderRadius: 8, borderWidth: 3, borderColor: C.bg },
+  marker: { width: 12, height: 12, borderRadius: 6, backgroundColor: C.danger, borderWidth: 2, borderColor: C.bg },
 });

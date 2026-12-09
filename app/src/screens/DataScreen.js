@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, Share } from 'react-native';
 import { C } from '../ui/theme';
-import { getLatestTrackWithPoints, getPointsForTrack } from '../db';
+import { getLatestTrackWithPoints, getPointsForTrack, getMarkersForTrack } from '../db';
 import { buildBody, isDummyServer } from '../sync';
 import { SERVER_URL } from '../config';
 import RouteMap from '../ui/RouteMap';
@@ -15,12 +15,14 @@ export default function DataScreen({ onClose }) {
   const [tab, setTab] = useState('Map');
   const [track, setTrack] = useState(null);
   const [points, setPoints] = useState(null);
+  const [markers, setMarkers] = useState([]);
 
   useEffect(() => {
     (async () => {
       const t = await getLatestTrackWithPoints();
       setTrack(t);
       setPoints(t ? await getPointsForTrack(t.id) : []);
+      setMarkers(t ? await getMarkersForTrack(t.id) : []);
     })();
   }, []);
 
@@ -58,7 +60,7 @@ export default function DataScreen({ onClose }) {
           </View>
 
           <View style={styles.panel}>
-            {tab === 'Map' && <RouteMap points={points} />}
+            {tab === 'Map' && <RouteMap points={points} markers={markers} />}
             {tab === 'Path' && <RoutePath points={points} />}
             {tab === 'Data' && (
               <ScrollView contentContainerStyle={{ padding: 14 }}>

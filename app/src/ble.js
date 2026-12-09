@@ -3,10 +3,12 @@ import {
   BRACELET_NAME,
   BRACELET_SERVICE_UUID,
   BRACELET_CMD_CHAR_UUID,
+  BRACELET_BUTTON_CHAR_UUID,
   BRACELET_PATTERN_NAMES,
   BRACELET_DEFAULT_INTENSITY,
 } from './config';
 import { getMeta, setMeta } from './db';
+import { addMarkerHere } from './markers';
 
 // Talks to the vibration bracelet (Raspberry Pi Pico W running pi_sketch.ino).
 // Protocol (same as webapp/bracelet.html): write [pattern, intensity, repeat] as raw bytes.
@@ -52,6 +54,7 @@ export function subscribe(listener) {
 // ---------- manager ----------
 let device = null;
 let disconnectSub = null;
+let buttonSub = null;
 let userDisconnected = false;
 let retryDelay = 2000;
 
@@ -89,8 +92,19 @@ function waitForPoweredOn(timeoutMs = 0) {
 async function attach(d) {
   device = d;
   await device.discoverAllServicesAndCharacteristics();
+  // bracelet button → save the current position as a marker (red dot)
+  buttonSub?.remove();
+  buttonSub = device.monitorCharacteristicForService(
+    BRACELET_SERVICE_UUID,
+    BRACELET_BUTTON_CHAR_UUID,
+    (error, characteristic) => {
+      if (error || !characteristic?.value) return; // disconnects / old firmware without button
+      onButtonPress();
+    }
+  );
   disconnectSub?.remove();
   disconnectSub = manager.onDeviceDisconnected(device.id, () => {
+    buttonSub?.remove();
     if (userDisconnected) {
       setStatus('idle');
       return;
@@ -173,6 +187,12 @@ export async function autoConnect() {
 
 export const isConnected = () => status === 'connected' && !!device;
 
+async function onButtonPress() {
+  const marker = await addMarkerHere().catch(() => null);
+  lastEvent = { type: 'marker', msg: marker ? 'Marker saved' : 'Marker: no GPS position', at: Date.now() };
+  emit();
+}
+
 /**
  * Send one command to the bracelet: [pattern, intensity, repeat].
  *   pattern   0 = stop, 1-9 = pattern (see BRACELET_PATTERN_NAMES)
@@ -209,6 +229,7 @@ export const stopBracelet = () => sendCommand(0);
 export async function disconnect() {
   if (isConnected()) await stopBracelet(); // never leave the motor running
   userDisconnected = true;
+  buttonSub?.remove();
   // also cancels a pending reconnect attempt (device may still be null then)
   const id = device?.id || (await getMeta('piDeviceId'));
   if (id) {

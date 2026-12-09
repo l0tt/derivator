@@ -149,6 +149,7 @@ Walking is the default. For cycling, set `ORS_PROFILE = 'cycling-regular'` in `s
 | Device name | `Bracelet` |
 | Service | `7a1e0001-5b6c-4d2e-9f10-6a7b8c9d0e1f` |
 | Command characteristic | `7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f` (read / write / write without response) |
+| Button characteristic | `7a1e0003-5b6c-4d2e-9f10-6a7b8c9d0e1f` (read / notify) – 1 byte press counter |
 
 Write 1–3 bytes `[pattern, intensity, repeat]`:
 - pattern: 0 stop · 1 short tap · 2 double tap · 3 triple fast · 4 long buzz · 5 heartbeat · 6 ramp up · 7 ramp down · 8 slow pulse · 9 constant on
@@ -177,9 +178,18 @@ The phone loops through a few QR codes; the website collects them all and draws 
 you haven't been. The website keeps nothing: close the tab (or ⏏ Eject) and the map is gone from the computer.
 
 - The site is desktop only; phones see a "desktop only" screen. "Try a demo save" shows a sample map.
-- Base map: CARTO Dark Matter (OpenStreetMap data, no key). Change `TILE_URL` in `webapp/app.js`.
+- Base map: OpenFreeMap vector tiles (OpenStreetMap data, no key) – only streets, street names, buildings,
+  parks and water, no POIs. Layers and colours: `HIDDEN_SOURCE_LAYERS` / `BASE_COLORS` in `webapp/app.js`.
 - Save code format: see the top of `src/savecode.js`. It must stay **identical** to `webapp/savecode.js`.
   The format has a version byte, so notes can be added later without breaking old saves.
 - Test locally: `cd derivator && python3 -m http.server 8000` → http://localhost:8000
   (the webcam only works on `localhost` or `https`).
+
+### Markers with the bracelet button
+Press the Pico's **BOOTSEL** button while walking: the bracelet notifies the phone, which saves the
+current GPS position as a **marker** (stored on the phone, `markers` table, `src/markers.js`).
+Bracelet feedback: 1 short tap = sent, 3 fast taps = no phone connected.
+Markers show as **red dots** in *My map*, on the route map (*Route data*) and on the website – they are
+part of the QR save (save format version 2; older version-1 saves still load).
+Don't hold BOOTSEL while plugging the Pico in – that starts its USB update mode instead.
 

@@ -4,6 +4,8 @@
 export const BRACELET_NAME = 'Bracelet';
 export const BRACELET_SERVICE_UUID = '7a1e0001-5b6c-4d2e-9f10-6a7b8c9d0e1f';
 export const BRACELET_CMD_CHAR_UUID = '7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f';
+// Bracelet → phone (notify): 1 byte press counter when the Pico's BOOTSEL button is pressed
+export const BRACELET_BUTTON_CHAR_UUID = '7a1e0003-5b6c-4d2e-9f10-6a7b8c9d0e1f';
 
 // index = pattern byte
 export const BRACELET_PATTERN_NAMES = [

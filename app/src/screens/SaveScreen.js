@@ -5,7 +5,7 @@ import QRCode from 'react-native-qrcode-svg';
 import { useKeepAwake } from 'expo-keep-awake';
 import { C, num } from '../ui/theme';
 import { getExplored } from '../explore';
-import { cellsToFrames } from '../savecode';
+import { saveToFrames, lonLatToCell } from '../savecode';
 
 const FRAME_MS = 350; // how long each QR frame is shown
 
@@ -24,7 +24,10 @@ export default function SaveScreen({ onClose }) {
     getExplored().then(setExplored).catch((e) => setExplored({ error: e.message }));
   }, []);
 
-  const frames = useMemo(() => (explored?.cells ? cellsToFrames(explored.cells) : []), [explored]);
+  const frames = useMemo(
+    () => (explored?.cells ? saveToFrames({ cells: explored.cells, markers: explored.markers }) : []),
+    [explored]
+  );
 
   useEffect(() => {
     if (paused || frames.length < 2) return;
@@ -51,16 +54,17 @@ export default function SaveScreen({ onClose }) {
           <View style={styles.statsRow}>
             <Stat label="Cells uncovered" value={explored.count.toLocaleString()} />
             <Stat label="Explored" value={`${explored.km2.toFixed(2)} km²`} />
+            <Stat label="Markers" value={String(explored.markers.length)} />
           </View>
 
-          {explored.count === 0 ? (
+          {explored.count === 0 && explored.markers.length === 0 ? (
             <View style={styles.center}>
               <Text style={styles.empty}>Nothing explored yet.{'\n'}Start a route and walk – the map fills in as you go.</Text>
             </View>
           ) : (
             <>
               <View style={styles.preview}>
-                <CellPreview cells={explored.cells} />
+                <CellPreview cells={explored.cells} markers={explored.markers} />
               </View>
 
               <Pressable onPress={() => setPaused((p) => !p)} style={styles.qrWrap}>
@@ -90,13 +94,15 @@ function Stat({ label, value }) {
   );
 }
 
-// Pixel preview of the explored cells (blocks of cells when the area is large).
-function CellPreview({ cells }) {
+// Pixel preview of the explored cells (blocks of cells when the area is large) + red marker dots.
+function CellPreview({ cells, markers }) {
   const [size, setSize] = useState(null);
   const content = useMemo(() => {
-    if (!size || !cells.length) return null;
+    const markerCells = markers.map((m) => lonLatToCell(m.lat, m.lon));
+    const all = cells.concat(markerCells);
+    if (!size || !all.length) return null;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-    for (const [x, y] of cells) {
+    for (const [x, y] of all) {
       minX = Math.min(minX, x); maxX = Math.max(maxX, x);
       minY = Math.min(minY, y); maxY = Math.max(maxY, y);
     }
@@ -105,11 +111,18 @@ function CellPreview({ cells }) {
     const px = Math.min((size.w - 16) / bw, (size.h - 16) / bh);
     const offX = (size.w - bw * px) / 2, offY = (size.h - bh * px) / 2;
     const blocks = new Set(cells.map(([x, y]) => `${Math.floor((x - minX) / block)},${Math.floor((y - minY) / block)}`));
-    return [...blocks].map((k) => {
-      const [bx, by] = k.split(',').map(Number);
-      return <Rect key={k} x={offX + bx * px} y={offY + by * px} width={px + 0.5} height={px + 0.5} fill={C.ok} />;
-    });
-  }, [size, cells]);
+    const dot = Math.max(px * 1.5, 6);
+    return [
+      ...[...blocks].map((k) => {
+        const [bx, by] = k.split(',').map(Number);
+        return <Rect key={k} x={offX + bx * px} y={offY + by * px} width={px + 0.5} height={px + 0.5} fill={C.ok} />;
+      }),
+      ...markerCells.map(([x, y], i) => {
+        const cx = offX + (Math.floor((x - minX) / block) + 0.5) * px, cy = offY + (Math.floor((y - minY) / block) + 0.5) * px;
+        return <Rect key={`m${i}`} x={cx - dot / 2} y={cy - dot / 2} width={dot} height={dot} fill={C.danger} stroke={C.bg} strokeWidth={1.5} />;
+      }),
+    ];
+  }, [size, cells, markers]);
 
   return (
     <View style={{ flex: 1 }} onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>

@@ -27,6 +27,11 @@
 // A new command always interrupts the one that is playing.
 // Reading the characteristic returns the current [pattern, intensity, repeat].
 //
+// Button      : 7a1e0003-5b6c-4d2e-9f10-6a7b8c9d0e1f  (read / notify)
+// Pressing the Pico's BOOTSEL button sends a notification with 1 byte: a press counter
+// (0-255, wraps). The app saves the current GPS position as a marker (red dot on the map).
+// Feedback on the bracelet: 1 short tap = sent to the phone, 3 fast taps = no phone connected.
+//
 // ---------------- Clients ----------------
 // This sketch is the only bracelet-side code. Both clients use the protocol above:
 //   - webapp/bracelet.html  (Web Bluetooth test page: Chrome / Bluefy)
@@ -36,6 +41,8 @@
 // The motor stops automatically when the phone disconnects.
 
 #include <BTstackLib.h>
+#include <BluetoothLock.h>
+#include <ble/att_server.h>
 
 const int MOTOR_PIN = 3;
 
@@ -48,6 +55,42 @@ volatile uint32_t cmdCounter   = 0;   // increases on every new command
 uint16_t commandHandle = 0;
 uint32_t playingCounter = 0;          // which command loop() is playing
 
+// ---------- BOOTSEL button -> phone ----------
+uint16_t buttonHandle = 0;
+volatile hci_con_handle_t phoneHandle = HCI_CON_HANDLE_INVALID;  // connected phone
+uint8_t  pressCount = 0;
+
+void startCommand(uint8_t pattern, uint8_t intensity, uint8_t repeat) {
+  cmdPattern = pattern;
+  cmdIntensity = intensity;
+  cmdRepeat = repeat;
+  cmdCounter++;
+}
+
+// Polls BOOTSEL (every 20 ms, debounced). Called from loop() and while patterns play.
+void pollButton() {
+  static uint32_t lastPoll = 0;
+  static bool wasDown = false;
+  static uint32_t downSince = 0;
+  uint32_t now = millis();
+  if (now - lastPoll < 20) return;
+  lastPoll = now;
+
+  bool down = BOOTSEL;
+  if (down && !wasDown) downSince = now;
+  if (!down && wasDown && now - downSince >= 40) {   // released after a real press
+    pressCount++;
+    bool sent = false;
+    if (phoneHandle != HCI_CON_HANDLE_INVALID) {
+      BluetoothLock lock;   // BTstack runs in the background – lock before calling it
+      sent = att_server_notify(phoneHandle, buttonHandle, &pressCount, 1) == ERROR_CODE_SUCCESS;
+    }
+    Serial.printf("Button %d -> %s\n", pressCount, sent ? "sent to phone" : "NO PHONE");
+    startCommand(sent ? 1 : 3, 70, 1);   // short tap = ok, triple fast = not connected
+  }
+  wasDown = down;
+}
+
 // ---------- motor helpers ----------
 
 void setLevel(int percent) {
@@ -59,6 +102,7 @@ void setLevel(int percent) {
 bool waitMs(int ms) {
   uint32_t start = millis();
   while ((int)(millis() - start) < ms) {
+    pollButton();
     if (cmdCounter != playingCounter) return false;
     delay(2);
   }
@@ -114,12 +158,14 @@ bool playOnce(int pattern, int p) {
 // ---------- Bluetooth callbacks ----------
 
 void deviceConnected(BLEStatus status, BLEDevice *device) {
-  (void) device;
-  if (status == BLE_STATUS_OK) Serial.println("Phone connected");
+  if (status != BLE_STATUS_OK || !device) return;
+  phoneHandle = device->getHandle();
+  Serial.println("Phone connected");
 }
 
 void deviceDisconnected(BLEDevice *device) {
   (void) device;
+  phoneHandle = HCI_CON_HANDLE_INVALID;
   Serial.println("Phone disconnected - stopping motor");
   cmdPattern = 0;
   cmdCounter++;
@@ -128,6 +174,10 @@ void deviceDisconnected(BLEDevice *device) {
 
 uint16_t gattRead(uint16_t handle, uint8_t *buffer, uint16_t size) {
   (void) size;
+  if (handle == buttonHandle) {
+    if (buffer) buffer[0] = pressCount;
+    return 1;
+  }
   if (handle != commandHandle) return 0;
   if (buffer) {
     buffer[0] = cmdPattern;
@@ -164,6 +214,9 @@ void setup() {
   commandHandle = BTstack.addGATTCharacteristicDynamic(
       new UUID("7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f"),
       ATT_PROPERTY_READ | ATT_PROPERTY_WRITE | ATT_PROPERTY_WRITE_WITHOUT_RESPONSE, 0);
+  buttonHandle = BTstack.addGATTCharacteristicDynamic(
+      new UUID("7a1e0003-5b6c-4d2e-9f10-6a7b8c9d0e1f"),
+      ATT_PROPERTY_READ | ATT_PROPERTY_NOTIFY, 0);
 
   BTstack.setup("Bracelet");
   BTstack.startAdvertising();
@@ -173,6 +226,8 @@ void setup() {
 }
 
 void loop() {
+  pollButton();
+
   // New command?
   if (cmdCounter != playingCounter) {
     playingCounter = cmdCounter;

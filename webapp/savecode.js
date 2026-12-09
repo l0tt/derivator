@@ -1,14 +1,20 @@
-// PiTrack save code, version 1.
+// PiTrack save code, version 2.
 // KEEP IDENTICAL: webapp/savecode.js (website) and app/src/savecode.js (phone).
 //
-// The explored map is a set of grid cells: Web-Mercator tiles at zoom 20
-// (~38 m wide at the equator, ~23 m in Germany). A cell is an integer pair [x, y].
+// A save = { cells, markers }
+//   cells:   the explored map, a set of grid cells: Web-Mercator tiles at zoom 20
+//            (~38 m wide at the equator, ~23 m in Germany). A cell is an integer pair [x, y].
+//   markers: places saved with the bracelet button, [{ lat, lon }] (~1 m precision).
 //
 // Binary layout (every number is an unsigned varint):
-//   version(=1) count  [minX minY rowCount  { dy runCount { dx len-1 }* }* ]
-//   rows sorted by y, runs = horizontal stretches of neighbouring cells.
-//   dy is relative to the previous row (first row: to minY),
-//   dx is relative to the end of the previous run in that row (first run: to minX).
+//   version(=2)
+//   cells:   count  [minX minY rowCount  { dy runCount { dx len-1 }* }* ]
+//            rows sorted by y, runs = horizontal stretches of neighbouring cells.
+//            dy is relative to the previous row (first row: to minY),
+//            dx is relative to the end of the previous run in that row (first run: to minX).
+//   markers: count  { dLat dLon }*   lat/lon in 1e-5 degrees, delta to the previous marker
+//            (first: to 0), zigzag-encoded so negative deltas stay small.
+// Version 1 saves (cells only) still load, with no markers.
 //
 // QR frames (plain text, one per QR code):
 //   PT1:<saveId>:<i>/<n>:<base64url chunk>      i = 1..n
@@ -17,7 +23,8 @@
 export const CELL_ZOOM = 20;
 export const FRAME_PREFIX = 'PT1';
 export const FRAME_CHARS = 500; // base64url characters per QR frame
-const VERSION = 1;
+const VERSION = 2;
+const MARKER_SCALE = 1e5; // 1e-5 degrees ≈ 1 m
 const N = 2 ** CELL_ZOOM;
 const EARTH_CIRCUMFERENCE_M = 40075016.686;
 
@@ -56,9 +63,12 @@ function writeVarint(out, n) {
   out.push(n);
 }
 
+const zigzag = (n) => (n >= 0 ? n * 2 : -n * 2 - 1);
+const unzigzag = (n) => (n % 2 ? -(n + 1) / 2 : n / 2);
+
 function reader(bytes) {
   let pos = 0;
-  return () => {
+  const next = () => {
     let n = 0, mul = 1, b;
     do {
       if (pos >= bytes.length) throw new Error('save code is cut off');
@@ -68,19 +78,54 @@ function reader(bytes) {
     } while (b & 128);
     return n;
   };
+  next.atEnd = () => pos >= bytes.length;
+  return next;
 }
 
-// ---------- cells <-> bytes ----------
-/** cells: array of [x, y] (duplicates allowed). Returns Uint8Array. */
-export function encodeCells(cells) {
+// ---------- save <-> bytes ----------
+/** save: { cells: [[x, y]] (duplicates allowed), markers: [{ lat, lon }] }. Returns Uint8Array. */
+export function encodeSave({ cells = [], markers = [] }) {
+  const out = [];
+  writeVarint(out, VERSION);
+  writeCells(out, cells);
+  writeVarint(out, markers.length);
+  let pLat = 0, pLon = 0;
+  for (const m of markers) {
+    const lat = Math.round(m.lat * MARKER_SCALE), lon = Math.round(m.lon * MARKER_SCALE);
+    writeVarint(out, zigzag(lat - pLat));
+    writeVarint(out, zigzag(lon - pLon));
+    pLat = lat;
+    pLon = lon;
+  }
+  return Uint8Array.from(out);
+}
+
+/** Uint8Array → { cells, markers }. Throws on a broken or unknown save. */
+export function decodeSave(bytes) {
+  const next = reader(bytes);
+  const version = next();
+  if (version !== 1 && version !== 2) throw new Error(`unknown save version ${version}`);
+  const cells = readCells(next);
+  const markers = [];
+  if (version >= 2) {
+    const count = next();
+    let lat = 0, lon = 0;
+    for (let i = 0; i < count; i++) {
+      lat += unzigzag(next());
+      lon += unzigzag(next());
+      markers.push({ lat: lat / MARKER_SCALE, lon: lon / MARKER_SCALE });
+    }
+  }
+  return { cells, markers };
+}
+
+function writeCells(out, cells) {
   const uniq = new Map();
   for (const [x, y] of cells) uniq.set(y * N + x, [x, y]);
   const list = [...uniq.values()].sort((a, b) => a[1] - b[1] || a[0] - b[0]);
 
-  const out = [];
-  writeVarint(out, VERSION);
   writeVarint(out, list.length);
-  if (!list.length) return Uint8Array.from(out);
+  if (!list.length) return;
 
   let minX = Infinity;
   for (const [x] of list) minX = Math.min(minX, x);
@@ -111,14 +156,9 @@ export function encodeCells(cells) {
       prevEnd = run.start + run.len;
     }
   }
-  return Uint8Array.from(out);
 }
 
-/** Uint8Array → array of [x, y]. Throws on a broken or unknown save. */
-export function decodeCells(bytes) {
-  const next = reader(bytes);
-  const version = next();
-  if (version !== VERSION) throw new Error(`unknown save version ${version}`);
+function readCells(next) {
   const count = next();
   const cells = [];
   if (!count) return cells;
@@ -180,9 +220,9 @@ function hashId(bytes) {
 }
 
 // ---------- QR frames ----------
-/** cells → array of frame strings, one per QR code. */
-export function cellsToFrames(cells, chunkChars = FRAME_CHARS) {
-  const bytes = encodeCells(cells);
+/** save { cells, markers } → array of frame strings, one per QR code. */
+export function saveToFrames(save, chunkChars = FRAME_CHARS) {
+  const bytes = encodeSave(save);
   const data = toBase64Url(bytes);
   const id = hashId(bytes);
   const n = Math.max(1, Math.ceil(data.length / chunkChars));
@@ -198,7 +238,7 @@ export function cellsToFrames(cells, chunkChars = FRAME_CHARS) {
  *   const c = new FrameCollector();
  *   c.add(text) → { ok, id, got, total, isNew }   (ok=false: not a PiTrack frame / other save)
  *   c.done()    → true once every frame is there
- *   c.cells()   → decoded cells
+ *   c.save()    → decoded { cells, markers }
  */
 export class FrameCollector {
   constructor() {
@@ -233,11 +273,11 @@ export class FrameCollector {
     return this.total > 0 && this.chunks.size === this.total;
   }
 
-  cells() {
+  save() {
     let data = '';
     for (let i = 1; i <= this.total; i++) data += this.chunks.get(i);
     const bytes = fromBase64Url(data);
     if (hashId(bytes) !== this.id) throw new Error('save code is damaged – scan again');
-    return decodeCells(bytes);
+    return decodeSave(bytes);
   }
 }

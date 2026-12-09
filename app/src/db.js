@@ -39,6 +39,14 @@ export function getDb() {
           first_ts INTEGER NOT NULL,
           PRIMARY KEY (x, y)
         ) WITHOUT ROWID;
+        -- places saved with the bracelet button (red dots)
+        CREATE TABLE IF NOT EXISTS markers (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          ts INTEGER NOT NULL,
+          lat REAL NOT NULL,
+          lon REAL NOT NULL,
+          track_id INTEGER
+        );
       `);
       return db;
     })();
@@ -204,6 +212,31 @@ export async function getAllCells() {
   const db = await getDb();
   const rows = await db.getAllAsync('SELECT x, y FROM cells');
   return rows.map((r) => [r.x, r.y]);
+}
+
+export async function getLastPointWithTime(trackId) {
+  const db = await getDb();
+  return db.getFirstAsync(
+    'SELECT lat, lon, ts FROM points WHERE track_id = ? ORDER BY id DESC LIMIT 1',
+    trackId
+  );
+}
+
+// ---------- markers (bracelet button) ----------
+export async function insertMarker({ ts, lat, lon, trackId }) {
+  const db = await getDb();
+  await db.runAsync('INSERT INTO markers (ts, lat, lon, track_id) VALUES (?, ?, ?, ?)', ts, lat, lon, trackId);
+}
+
+/** All markers, oldest first: [{ id, ts, lat, lon, track_id }] */
+export async function getAllMarkers() {
+  const db = await getDb();
+  return db.getAllAsync('SELECT * FROM markers ORDER BY ts, id');
+}
+
+export async function getMarkersForTrack(trackId) {
+  const db = await getDb();
+  return db.getAllAsync('SELECT * FROM markers WHERE track_id = ? ORDER BY ts, id', trackId);
 }
 
 export async function getAllTracks() {
