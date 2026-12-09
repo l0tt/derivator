@@ -8,7 +8,7 @@
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.omarhussein.pitrack",
+      "bundleIdentifier": "com.lotti.pitrack",
       "infoPlist": {
         "UIBackgroundModes": [
           "location",
@@ -33,7 +33,7 @@
           "modes": [
             "central"
           ],
-          "bluetoothAlwaysPermission": "PiTrack connects to your Raspberry Pi over Bluetooth."
+          "bluetoothAlwaysPermission": "PiTrack connects to your vibration bracelet over Bluetooth."
         }
       ],
       "expo-sqlite",

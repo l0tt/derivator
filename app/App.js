@@ -14,11 +14,12 @@ import ConnectScreen from './src/screens/ConnectScreen';
 import PlanScreen from './src/screens/PlanScreen';
 import NavigateScreen from './src/screens/NavigateScreen';
 import DataScreen from './src/screens/DataScreen';
+import SaveScreen from './src/screens/SaveScreen';
 
 export default function App() {
   const [ble, setBle] = useState({ status: 'idle', lastEvent: null });
-  const [unlocked, setUnlocked] = useState(false); // gate: true once the Pi has connected
-  const [devMode, setDevMode] = useState(false);  // gate bypass for testing without a Pi
+  const [unlocked, setUnlocked] = useState(false); // gate: true once the bracelet has connected
+  const [devMode, setDevMode] = useState(false);  // gate bypass for testing without the bracelet
   const [connectError, setConnectError] = useState(null);
 
   const [recording, setRecording] = useState(false);
@@ -29,6 +30,7 @@ export default function App() {
   const [lastSync, setLastSync] = useState(null);
   const [syncing, setSyncing] = useState(false);
   const [showData, setShowData] = useState(false); // testing: view recorded route + payload
+  const [showSave, setShowSave] = useState(false); // explored map as QR codes for the website
   const busy = useRef(false);
 
   const refresh = useCallback(async () => {
@@ -116,7 +118,7 @@ export default function App() {
     if (!r.ok && r.reason !== 'already running') Alert.alert('Upload failed', r.reason);
   };
 
-  // plays "left", then "right" – on the Pi if connected, otherwise on the phone
+  // plays "left", then "right" – on the bracelet if connected, otherwise on the phone
   const onTestCue = async () => {
     await deliverCue('left', 30);
     setTimeout(() => deliverCue('right', 30), 1500);
@@ -127,12 +129,12 @@ export default function App() {
     const buttons = connected || ble.status === 'reconnecting'
       ? [
           { text: 'Disconnect', style: 'destructive', onPress: () => Ble.disconnect() },
-          { text: 'Forget this Pi', style: 'destructive', onPress: () => Ble.forgetPi() },
+          { text: 'Forget this bracelet', style: 'destructive', onPress: () => Ble.forgetPi() },
         ]
       : [{ text: 'Exit dev mode', onPress: () => setDevMode(false) }];
     Alert.alert(
-      'Raspberry Pi',
-      connected ? 'Connected – cues go to the Pi.' : devMode ? 'Dev mode – cues vibrate the phone.' : 'Reconnecting…',
+      'Bracelet',
+      connected ? 'Connected – cues go to the bracelet.' : devMode ? 'Dev mode – cues vibrate the phone.' : 'Reconnecting…',
       [...buttons, { text: 'Cancel', style: 'cancel' }]
     );
   };
@@ -151,6 +153,8 @@ export default function App() {
         onStopRecording={guarded(stopTracking)}
       />
     );
+  } else if (showSave) {
+    screen = <SaveScreen onClose={() => setShowSave(false)} />;
   } else if (showData) {
     screen = <DataScreen onClose={() => setShowData(false)} />;
   } else if (navigating) {
@@ -170,7 +174,7 @@ export default function App() {
         devMode={devMode}
         onPiMenu={onPiMenu}
         onStart={onStart}
-        footer={{ stats, lastSync, syncing, dummyServer: isDummyServer(), onSync, onTestBuzz: onTestCue, onShowData: () => setShowData(true) }}
+        footer={{ stats, lastSync, syncing, dummyServer: isDummyServer(), onSync, onTestBuzz: onTestCue, onShowData: () => setShowData(true), onShowSave: () => setShowSave(true) }}
       />
     );
   }

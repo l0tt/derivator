@@ -3,7 +3,7 @@ import { View, Text, Pressable, StyleSheet, Animated, Easing } from 'react-nativ
 import { C } from '../ui/theme';
 
 /**
- * Step 1 – the gate. Nothing else in the app is reachable until the Pi is connected.
+ * Step 1 – the gate. Nothing else in the app is reachable until the bracelet is connected.
  * Props:
  *   status        ble status (idle | scanning | connecting | reconnecting | bluetooth-off)
  *   error         last error message or null
@@ -22,9 +22,9 @@ export default function ConnectScreen({ status, error, onConnect, onDevMode, rec
     : 'Connect';
 
   const subtitle =
-    status === 'reconnecting' ? 'Looking for your Raspberry Pi…'
+    status === 'reconnecting' ? 'Looking for your bracelet…'
     : status === 'bluetooth-off' ? 'Bluetooth is off.'
-    : 'Connect your Raspberry Pi to begin.';
+    : 'Connect your bracelet to begin.';
 
   return (
     <View style={styles.root}>
@@ -45,10 +45,10 @@ export default function ConnectScreen({ status, error, onConnect, onDevMode, rec
           <Text style={styles.buttonText}>{label}</Text>
         </Pressable>
 
-        <Text style={styles.hint}>Pi running pi_ble_server.py · Bluetooth on · within ~10 m</Text>
+        <Text style={styles.hint}>Pico W bracelet powered on · Bluetooth on · within ~10 m</Text>
 
         <Pressable onPress={onDevMode} hitSlop={12} disabled={searching}>
-          <Text style={styles.dev}>Dev mode — continue without Pi</Text>
+          <Text style={styles.dev}>Dev mode — continue without bracelet</Text>
         </Pressable>
 
         {recording ? (

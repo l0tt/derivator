@@ -2,9 +2,9 @@
 // (which may run without the UI) and the screen share the same state.
 import { getMeta, setMeta } from './db';
 import { computeProgress, fetchRoute } from './nav';
-import { NAV } from './config';
+import { NAV, NAV_CUE_PATTERN, BRACELET_DEFAULT_INTENSITY } from './config';
 import { buzz } from './alert';
-import { isConnected, sendToPi } from './ble';
+import { isConnected, sendCommand } from './ble';
 
 // navRoute = { dest: {label, lat, lon}, route }   – written when the route changes
 // navState = { seg, lastCue, lastRerouteAt, arrow, distToTurn, remaining, offRoute, rerouting, updatedAt }
@@ -51,13 +51,14 @@ const PHONE_CUE = {
 
 /**
  * Deliver a navigation cue:
- *   Pi connected  → send it to the Pi ({"type":"nav","dir":"left"|"right"|"uturn"|"arrived","in_m":30})
- *   otherwise     → vibrate the phone (dev mode, or Pi briefly out of range)
+ *   bracelet connected → send the pattern byte (NAV_CUE_PATTERN in config.js) to the Pico
+ *   otherwise          → vibrate the phone (dev mode, or bracelet briefly out of range)
  */
 export async function deliverCue(dir, distToTurn = 0) {
-  if (isConnected()) {
-    const ok = await sendToPi({ type: 'nav', dir, in_m: Math.round(distToTurn) });
-    if (ok) return 'pi';
+  const pattern = NAV_CUE_PATTERN[dir];
+  if (pattern && isConnected()) {
+    const ok = await sendCommand(pattern, BRACELET_DEFAULT_INTENSITY, 1);
+    if (ok) return 'bracelet';
   }
   const cue = PHONE_CUE[dir];
   if (cue) await buzz(cue[0], cue[1](distToTurn));

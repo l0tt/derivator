@@ -32,6 +32,13 @@ export function getDb() {
         );
         CREATE INDEX IF NOT EXISTS idx_points_synced ON points(synced, id);
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+        -- explored map ("fog of war"): zoom-20 grid cells, see savecode.js
+        CREATE TABLE IF NOT EXISTS cells (
+          x INTEGER NOT NULL,
+          y INTEGER NOT NULL,
+          first_ts INTEGER NOT NULL,
+          PRIMARY KEY (x, y)
+        ) WITHOUT ROWID;
       `);
       return db;
     })();
@@ -178,4 +185,28 @@ export async function getStats() {
   const unsynced = await db.getFirstAsync('SELECT COUNT(*) AS n FROM points WHERE synced = 0');
   const tracks = await db.getFirstAsync('SELECT COUNT(*) AS n FROM tracks');
   return { totalPoints: total.n, unsyncedPoints: unsynced.n, tracks: tracks.n };
+}
+
+// ---------- explored map (cells) ----------
+/** cells: array of [x, y]. Already known cells are ignored. */
+export async function insertCells(cells, ts = Date.now()) {
+  if (!cells.length) return;
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    for (const [x, y] of cells) {
+      await db.runAsync('INSERT OR IGNORE INTO cells (x, y, first_ts) VALUES (?, ?, ?)', x, y, ts);
+    }
+  });
+}
+
+/** All explored cells as [x, y]. */
+export async function getAllCells() {
+  const db = await getDb();
+  const rows = await db.getAllAsync('SELECT x, y FROM cells');
+  return rows.map((r) => [r.x, r.y]);
+}
+
+export async function getAllTracks() {
+  const db = await getDb();
+  return db.getAllAsync('SELECT * FROM tracks ORDER BY id');
 }

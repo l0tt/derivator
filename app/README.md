@@ -1,64 +1,48 @@
 # PiTrack
 
-A personal iPhone app for haptic navigation:
-- **Step 1 – connect the Raspberry Pi** over Bluetooth LE (or use **Dev mode** to test without a Pi)
+A personal iPhone app for haptic navigation with a vibration bracelet (Raspberry Pi **Pico W**):
+- **Step 1 – connect the bracelet** over Bluetooth LE (or use **Dev mode** to test without it)
 - **Where to?** – search a destination, get a walking route from **OpenRouteService**
 - **Navigate** – the screen shows only an arrow: straight, left, right (40 m before the turn)
-- **Turn cues** go **to the Pi** when it is connected, otherwise the **phone vibrates**: 1 pulse = left, 2 pulses = right
+- **Turn cues** go **to the bracelet** when it is connected, otherwise the **phone vibrates**: 1 pulse = left, 2 pulses = right
 - the route is **recorded** (GPS, also with the screen locked), stored locally and uploaded to a server (dummy for now)
 
 ```
-pitrack/
-├── App.js              UI (Pi status, recording, upload, settings)
-├── index.js            entry – registers the background GPS task first
-├── app.json            iOS permissions + background modes
-├── src/
-│   ├── config.js       BLE UUIDs, defaults
-│   ├── ble.js          scan / connect / auto-reconnect / receive Pi events
-│   ├── tracking.js     background GPS task, distance, "every N meters" vibration
-│   ├── db.js           SQLite (tracks, points, settings)
-│   ├── sync.js         upload to your server  ← adapt buildBody() to your API
-│   └── alert.js        vibration (haptics in foreground, notification in background)
-└── pi/
-    ├── pi_ble_server.py   BLE server on the Pi
-    ├── pitrack.service    systemd unit (start on boot)
-    └── requirements.txt
+derivator/
+├── pi_sketch/pi_sketch.ino  bracelet firmware (Pico W) – the only bracelet-side code
+├── index.html               website: your fog-of-war map, loaded from the phone by QR code
+├── webapp/                  website code (app.js, style.css, savecode.js) + bracelet.html (Web Bluetooth test page)
+└── app/
+    ├── App.js              UI (bracelet status, recording, upload, settings)
+    ├── index.js            entry – registers the background GPS task first
+    ├── app.json            iOS permissions + background modes
+    └── src/
+        ├── config.js       bracelet UUIDs + cue patterns, defaults
+        ├── ble.js          scan / connect / auto-reconnect / send commands to the bracelet
+        ├── navigation.js   turn cues → bracelet or phone
+        ├── tracking.js     background GPS task, distance, "every N meters" vibration
+        ├── explore.js      explored map (fog of war) – grid cells, stored on the phone
+        ├── savecode.js     map ⇄ QR frames (identical copy in webapp/savecode.js)
+        ├── db.js           SQLite (tracks, points, settings)
+        ├── sync.js         upload to your server  ← adapt buildBody() to your API
+        └── alert.js        phone vibration (haptics in foreground, notification in background)
 ```
 
 ---
 
-## 1. Raspberry Pi
+## 1. Bracelet (Raspberry Pi Pico W)
 
-Works on Raspberry Pi OS Bookworm (Python 3.11) with built-in Bluetooth (Pi 3/4/5/Zero 2 W).
+Flash `../pi_sketch/pi_sketch.ino` with the Arduino IDE:
 
-```bash
-mkdir -p ~/pitrack && cd ~/pitrack
-# copy pi_ble_server.py, requirements.txt, pitrack.service here
-python3 -m venv venv
-venv/bin/pip install -r requirements.txt
-sudo venv/bin/python pi_ble_server.py      # sudo avoids BlueZ permission issues
-```
+1. Boards Manager → install **"Raspberry Pi Pico/RP2040/RP2350" by Earle Philhower**.
+2. Tools → Board → **Raspberry Pi Pico W**.
+3. Tools → IP/Bluetooth Stack → **"IPv4 + Bluetooth"** (important, otherwise BLE doesn't work).
+4. Hold BOOTSEL, plug the Pico in, then Upload.
 
-You should see `advertising as PiTrack`.
+Wiring: GP3 (physical pin 5) → 1 kΩ resistor → 2N2222A base (motor driver).
+After power-on the bracelet gives one short buzz and advertises as **`Bracelet`**.
 
-Send a test vibration from a second shell on the Pi:
-
-```bash
-echo alert | nc -q0 127.0.0.1 8765
-echo '{"type":"vibrate","pattern":"warning","msg":"Hot!"}' | nc -q0 127.0.0.1 8765
-```
-
-Patterns: `tap`, `success`, `warning`, `alert`. Keep messages short (< ~150 characters).
-
-**Your own trigger logic** (sensor, button, …): either send lines to port 8765 from any script,
-set `BUTTON_GPIO = 17` for a push button, or call `await send_event({...})` in the script.
-
-**Start automatically on boot:**
-```bash
-sudo cp pitrack.service /etc/systemd/system/     # adjust paths if your user isn't "pi"
-sudo systemctl enable --now pitrack
-journalctl -u pitrack -f                          # logs
-```
+Test it without the app: open `../webapp/bracelet.html` in Chrome (Android/PC) or Bluefy (iPhone) → Connect.
 
 ---
 
@@ -98,7 +82,7 @@ and open the app on the phone. For a standalone version that runs without your c
 
 ## 3. First run
 1. Allow notifications and Bluetooth.
-2. **Connect** your Pi – or tap **Dev mode** to test without one.
+2. **Connect** your bracelet – or tap **Dev mode** to test without one.
 3. **Where to?** → type a destination → pick a result → **Start**.
 4. When iOS asks about location, choose **"Always"**.
 5. Follow the arrow. On arrival the recording stops by itself → **Done**.
@@ -132,7 +116,7 @@ The app uploads automatically about once a minute while recording, plus with *Up
 - **Don't swipe the app away** from the app switcher while recording – iOS then stops background updates.
   Locking the screen or switching apps is fine.
 - Bluetooth keeps working in the background while recording is on (location keeps the app alive).
-  If the Pi goes out of range, the app reconnects automatically when it's back.
+  If the bracelet goes out of range, the app reconnects automatically when it's back.
 - Background GPS uses battery – expect noticeably more drain while recording.
 
 ---
@@ -151,16 +135,51 @@ Walking is the default. For cycling, set `ORS_PROFILE = 'cycling-regular'` in `s
 
 ## 7. Dev mode and turn cues
 
-- **Dev mode** (link on the connect screen) skips the Pi. The header shows a yellow **DEV** badge.
-- Turn cues: **Pi connected → sent to the Pi**, otherwise → **phone vibrates** (1 pulse left, 2 pulses right).
-  If the Pi is briefly out of range during navigation, the phone vibrates instead so no turn is missed.
+- **Dev mode** (link on the connect screen) skips the bracelet. The header shows a yellow **DEV** badge.
+- Turn cues: **bracelet connected → sent to the bracelet**, otherwise → **phone vibrates** (1 pulse left, 2 pulses right).
+  If the bracelet is briefly out of range during navigation, the phone vibrates instead so no turn is missed.
 - The screen stays on while navigating. With the phone locked, phone cues arrive as a notification
   (a single vibration, so left/right can't be told apart) – keep the app open in dev mode.
-- "Vibration · Test" on the start screen plays left, then right – on the Pi or the phone.
+- "Vibration · Test" on the start screen plays left, then right – on the bracelet or the phone.
 
-**On the Pi**, cues arrive as JSON on a second Bluetooth characteristic:
-```json
-{"type": "nav", "dir": "left", "in_m": 30}      // dir: left | right | uturn | arrived
-```
-They are handled in `on_nav_cue()` in `pi/pi_ble_server.py` – that's where the bracelet control goes.
-For now it only logs `NAV CUE: LEFT (in 30 m)`.
+### Bluetooth protocol (app, webapp/bracelet.html and pi_sketch.ino all use this)
+
+| | |
+|---|---|
+| Device name | `Bracelet` |
+| Service | `7a1e0001-5b6c-4d2e-9f10-6a7b8c9d0e1f` |
+| Command characteristic | `7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f` (read / write / write without response) |
+
+Write 1–3 bytes `[pattern, intensity, repeat]`:
+- pattern: 0 stop · 1 short tap · 2 double tap · 3 triple fast · 4 long buzz · 5 heartbeat · 6 ramp up · 7 ramp down · 8 slow pulse · 9 constant on
+- intensity: 0–100 % (default 70)
+- repeat: times to play, 0 = loop until the next command (default 1)
+
+Navigation cues sent by the app (70 %, once) – change them in `NAV_CUE_PATTERN` in `src/config.js`:
+
+| cue | pattern |
+|---|---|
+| left | 1 short tap |
+| right | 2 double tap |
+| uturn | 4 long buzz |
+| arrived | 5 heartbeat |
+
+---
+
+## 8. Your map on the computer (fog of war)
+
+While you walk, the phone uncovers grid cells (zoom-20 map tiles, ~23 m) and stores them
+**only on the phone** (`cells` table, `src/explore.js`).
+
+To see it big: open the website (`../index.html`, e.g. on GitHub Pages) **on a computer with a webcam**
+→ **Press Start**. On the phone: **My map → Load on computer** and hold the screen in front of the webcam.
+The phone loops through a few QR codes; the website collects them all and draws your map – fog everywhere
+you haven't been. The website keeps nothing: close the tab (or ⏏ Eject) and the map is gone from the computer.
+
+- The site is desktop only; phones see a "desktop only" screen. "Try a demo save" shows a sample map.
+- Base map: CARTO Dark Matter (OpenStreetMap data, no key). Change `TILE_URL` in `webapp/app.js`.
+- Save code format: see the top of `src/savecode.js`. It must stay **identical** to `webapp/savecode.js`.
+  The format has a version byte, so notes can be added later without breaking old saves.
+- Test locally: `cd derivator && python3 -m http.server 8000` → http://localhost:8000
+  (the webcam only works on `localhost` or `https`).
+

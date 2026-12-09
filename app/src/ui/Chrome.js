@@ -1,10 +1,10 @@
-// Shared bits of the main screens: header with Pi badge, and the status footer.
+// Shared bits of the main screens: header with bracelet badge, and the status footer.
 import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
 import { C, num, timeAgo } from './theme';
 
 export function Header({ ble, devMode, onPiMenu, right }) {
   const connected = ble.status === 'connected';
-  const label = connected ? 'Pi' : devMode ? 'DEV' : 'Reconnecting…';
+  const label = connected ? 'Bracelet' : devMode ? 'DEV' : 'Reconnecting…';
   return (
     <View style={styles.header}>
       <Text style={styles.brand}>PiTrack</Text>
@@ -19,11 +19,11 @@ export function Header({ ble, devMode, onPiMenu, right }) {
   );
 }
 
-export function StatusFooter({ ble, stats, lastSync, syncing, dummyServer, onSync, onTestBuzz, onShowData }) {
+export function StatusFooter({ ble, stats, lastSync, syncing, dummyServer, onSync, onTestBuzz, onShowData, onShowSave }) {
   return (
     <View style={styles.footer}>
       <View style={styles.row}>
-        <Text style={styles.rowLabel}>Last signal</Text>
+        <Text style={styles.rowLabel}>Last command</Text>
         <Text style={styles.rowValue} numberOfLines={1}>
           {ble.lastEvent
             ? `${ble.lastEvent.msg || ble.lastEvent.pattern || ble.lastEvent.type} · ${timeAgo(ble.lastEvent.at)}`
@@ -43,6 +43,13 @@ export function StatusFooter({ ble, stats, lastSync, syncing, dummyServer, onSyn
             {syncing ? <ActivityIndicator size="small" color={C.muted} /> : <Text style={styles.link}>Sync</Text>}
           </Pressable>
         </View>
+      </View>
+      <View style={styles.sep} />
+      <View style={styles.row}>
+        <Text style={styles.rowLabel}>My map</Text>
+        <Pressable onPress={onShowSave} hitSlop={10}>
+          <Text style={styles.link}>Load on computer</Text>
+        </Pressable>
       </View>
       <View style={styles.sep} />
       <View style={styles.row}>

@@ -1,7 +1,24 @@
-// Must match the UUIDs in pi/pi_ble_server.py
-export const PI_SERVICE_UUID = '7a1e0001-5c3b-4f6e-9d2a-1b8c4e2f9a01';
-export const PI_EVENT_CHAR_UUID = '7a1e0002-5c3b-4f6e-9d2a-1b8c4e2f9a01'; // Pi → phone (notify)
-export const PI_CMD_CHAR_UUID = '7a1e0003-5c3b-4f6e-9d2a-1b8c4e2f9a01';   // phone → Pi (write)
+// ---- Bracelet (Raspberry Pi Pico W) Bluetooth protocol ----
+// Must match ../pi_sketch/pi_sketch.ino and ../webapp/bracelet.html.
+// Write 1–3 bytes to the command characteristic: [pattern, intensity 0-100, repeat (0 = loop)]
+export const BRACELET_NAME = 'Bracelet';
+export const BRACELET_SERVICE_UUID = '7a1e0001-5b6c-4d2e-9f10-6a7b8c9d0e1f';
+export const BRACELET_CMD_CHAR_UUID = '7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f';
+
+// index = pattern byte
+export const BRACELET_PATTERN_NAMES = [
+  'Stop', 'Short tap', 'Double tap', 'Triple fast', 'Long buzz',
+  'Heartbeat', 'Ramp up', 'Ramp down', 'Slow pulse', 'Constant on',
+];
+export const BRACELET_DEFAULT_INTENSITY = 70; // %
+
+// Navigation cue → bracelet pattern byte
+export const NAV_CUE_PATTERN = {
+  left: 1,    // short tap
+  right: 2,   // double tap
+  uturn: 4,   // long buzz
+  arrived: 5, // heartbeat
+};
 
 export const LOCATION_TASK = 'pitrack-location';
 

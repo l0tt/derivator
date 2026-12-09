@@ -1,28 +1,19 @@
 import { BleManager, State } from 'react-native-ble-plx';
-import { PI_SERVICE_UUID, PI_EVENT_CHAR_UUID, PI_CMD_CHAR_UUID } from './config';
+import {
+  BRACELET_NAME,
+  BRACELET_SERVICE_UUID,
+  BRACELET_CMD_CHAR_UUID,
+  BRACELET_PATTERN_NAMES,
+  BRACELET_DEFAULT_INTENSITY,
+} from './config';
 import { getMeta, setMeta } from './db';
-import { buzz } from './alert';
+
+// Talks to the vibration bracelet (Raspberry Pi Pico W running pi_sketch.ino).
+// Protocol (same as webapp/bracelet.html): write [pattern, intensity, repeat] as raw bytes.
 
 // ---------- small helpers ----------
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-function base64ToUtf8(b64) {
-  const clean = b64.replace(/[^A-Za-z0-9+/]/g, '');
-  const bytes = [];
-  for (let i = 0; i < clean.length; i += 4) {
-    const n =
-      (B64.indexOf(clean[i]) << 18) |
-      (B64.indexOf(clean[i + 1]) << 12) |
-      ((B64.indexOf(clean[i + 2]) & 63) << 6) |
-      (B64.indexOf(clean[i + 3]) & 63);
-    bytes.push((n >> 16) & 255);
-    if (clean[i + 2] !== undefined) bytes.push((n >> 8) & 255);
-    if (clean[i + 3] !== undefined) bytes.push(n & 255);
-  }
-  return decodeURIComponent(bytes.map((b) => '%' + b.toString(16).padStart(2, '0')).join(''));
-}
-
-function utf8ToBase64(str) {
-  const bytes = unescape(encodeURIComponent(str)).split('').map((c) => c.charCodeAt(0));
+function bytesToBase64(bytes) {
   let out = '';
   for (let i = 0; i < bytes.length; i += 3) {
     const n = (bytes[i] << 16) | ((bytes[i + 1] ?? 0) << 8) | (bytes[i + 2] ?? 0);
@@ -33,9 +24,17 @@ function utf8ToBase64(str) {
   return out;
 }
 
+const clampByte = (v, max) => Math.max(0, Math.min(max, Math.round(Number(v) || 0)));
+
+function isBracelet(d) {
+  const name = d?.name || d?.localName || '';
+  if (name.startsWith(BRACELET_NAME)) return true;
+  return (d?.serviceUUIDs || []).some((u) => u.toLowerCase() === BRACELET_SERVICE_UUID);
+}
+
 // ---------- state shared with the UI ----------
 let status = 'idle'; // idle | scanning | connecting | connected | reconnecting | bluetooth-off
-let lastEvent = null;
+let lastEvent = null; // last command sent to the bracelet: { type: 'sent', msg, at }
 const listeners = new Set();
 function emit() {
   for (const l of listeners) l({ status, lastEvent });
@@ -52,7 +51,6 @@ export function subscribe(listener) {
 
 // ---------- manager ----------
 let device = null;
-let monitorSub = null;
 let disconnectSub = null;
 let userDisconnected = false;
 let retryDelay = 2000;
@@ -88,40 +86,11 @@ function waitForPoweredOn(timeoutMs = 0) {
   });
 }
 
-/**
- * Messages from the Pi are UTF-8 JSON, e.g.
- *   {"type":"vibrate","pattern":"alert","msg":"Obstacle!"}
- *   {"type":"info","msg":"anything else"}
- */
-async function handleMessage(text) {
-  let msg;
-  try {
-    msg = JSON.parse(text);
-  } catch {
-    msg = { type: 'raw', msg: text };
-  }
-  lastEvent = { ...msg, at: Date.now() };
-  emit();
-  if (msg.type === 'vibrate') {
-    await buzz(msg.pattern || 'alert', msg.msg || 'Signal from Raspberry Pi');
-  }
-}
-
 async function attach(d) {
   device = d;
   await device.discoverAllServicesAndCharacteristics();
-  monitorSub?.remove();
-  monitorSub = device.monitorCharacteristicForService(
-    PI_SERVICE_UUID,
-    PI_EVENT_CHAR_UUID,
-    (error, characteristic) => {
-      if (error) return; // disconnects are handled below
-      if (characteristic?.value) handleMessage(base64ToUtf8(characteristic.value));
-    }
-  );
   disconnectSub?.remove();
   disconnectSub = manager.onDeviceDisconnected(device.id, () => {
-    monitorSub?.remove();
     if (userDisconnected) {
       setStatus('idle');
       return;
@@ -140,7 +109,7 @@ async function reconnect() {
   if (!id || userDisconnected) return;
   try {
     setStatus('reconnecting');
-    // On iOS this waits until the Pi is in range again – no timeout.
+    // On iOS this waits until the bracelet is in range again – no timeout.
     const d = await manager.connectToDevice(id);
     await attach(d);
   } catch {
@@ -149,7 +118,7 @@ async function reconnect() {
   }
 }
 
-/** Scan for the Pi (by service UUID) and connect to the first one found. */
+/** Scan for the bracelet (by name, like webapp/bracelet.html) and connect to the first one found. */
 export async function scanAndConnect() {
   userDisconnected = false;
   if (!(await waitForPoweredOn(4000))) {
@@ -158,27 +127,33 @@ export async function scanAndConnect() {
   }
   setStatus('scanning');
   return new Promise((resolve) => {
+    let done = false;
     const stopTimer = setTimeout(() => {
+      done = true;
       manager.stopDeviceScan();
       setStatus('idle');
-      resolve({ ok: false, reason: 'Pi not found. Is pi_ble_server.py running?' });
+      resolve({ ok: false, reason: 'Bracelet not found. Is the Pico powered on?' });
     }, 15000);
 
-    manager.startDeviceScan([PI_SERVICE_UUID], null, async (error, found) => {
+    // The Pico advertises its name, not necessarily the 128-bit service UUID → no UUID filter.
+    manager.startDeviceScan(null, null, async (error, found) => {
+      if (done) return;
       if (error) {
+        done = true;
         clearTimeout(stopTimer);
         setStatus('idle');
         resolve({ ok: false, reason: error.message });
         return;
       }
-      if (!found) return;
+      if (!found || !isBracelet(found)) return;
+      done = true;
       clearTimeout(stopTimer);
       manager.stopDeviceScan();
       try {
         setStatus('connecting');
         const d = await found.connect();
         await attach(d);
-        resolve({ ok: true, name: found.name });
+        resolve({ ok: true, name: found.name || found.localName });
       } catch (e) {
         setStatus('idle');
         resolve({ ok: false, reason: e.message });
@@ -187,7 +162,7 @@ export async function scanAndConnect() {
   });
 }
 
-/** Reconnect to the last known Pi on app start (if there is one). */
+/** Reconnect to the last known bracelet on app start (if there is one). */
 export async function autoConnect() {
   const id = await getMeta('piDeviceId');
   if (!id) return;
@@ -199,27 +174,41 @@ export async function autoConnect() {
 export const isConnected = () => status === 'connected' && !!device;
 
 /**
- * Send a JSON message to the Pi, e.g. {"type":"nav","dir":"left"}.
- * Returns true if the Pi received it, false if not connected or the write failed.
+ * Send one command to the bracelet: [pattern, intensity, repeat].
+ *   pattern   0 = stop, 1-9 = pattern (see BRACELET_PATTERN_NAMES)
+ *   intensity 0-100 %
+ *   repeat    times to play, 0 = loop until the next command
+ * Returns true if the write succeeded.
  */
-export async function sendToPi(message) {
+export async function sendCommand(pattern, intensity = BRACELET_DEFAULT_INTENSITY, repeat = 1) {
   if (!isConnected()) return false;
+  const bytes = [clampByte(pattern, 255), clampByte(intensity, 100), clampByte(repeat, 255)];
+  const value = bytesToBase64(bytes);
   try {
-    await device.writeCharacteristicWithResponseForService(
-      PI_SERVICE_UUID,
-      PI_CMD_CHAR_UUID,
-      utf8ToBase64(JSON.stringify(message))
-    );
+    try {
+      await device.writeCharacteristicWithoutResponseForService(
+        BRACELET_SERVICE_UUID, BRACELET_CMD_CHAR_UUID, value
+      );
+    } catch {
+      await device.writeCharacteristicWithResponseForService(
+        BRACELET_SERVICE_UUID, BRACELET_CMD_CHAR_UUID, value
+      );
+    }
+    const name = BRACELET_PATTERN_NAMES[bytes[0]] || `Pattern ${bytes[0]}`;
+    lastEvent = { type: 'sent', msg: bytes[0] ? `${name} ${bytes[1]} %` : name, at: Date.now() };
+    emit();
     return true;
   } catch (e) {
-    console.warn('sendToPi failed', e?.message);
+    console.warn('sendCommand failed', e?.message);
     return false;
   }
 }
 
+export const stopBracelet = () => sendCommand(0);
+
 export async function disconnect() {
+  if (isConnected()) await stopBracelet(); // never leave the motor running
   userDisconnected = true;
-  monitorSub?.remove();
   // also cancels a pending reconnect attempt (device may still be null then)
   const id = device?.id || (await getMeta('piDeviceId'));
   if (id) {

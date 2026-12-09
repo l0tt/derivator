@@ -12,6 +12,7 @@ import {
 import { haversine } from './geo';
 import { maybeAutoSync } from './sync';
 import { updateNavigation, clearNavigation } from './navigation';
+import { addExplored } from './explore';
 
 // Ignore fixes worse than this (meters) – avoids GPS jumps inflating distance.
 const MAX_ACCURACY_M = 50;
@@ -33,6 +34,7 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
 
   // distance + app-side vibration ("every N meters")
   let prev = await getLastPoint(track.id);
+  const segmentStart = prev; // for the explored map below
   let distance = track.distance_m;
   for (const l of locations) {
     const cur = { lat: l.coords.latitude, lon: l.coords.longitude };
@@ -40,6 +42,13 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
     prev = cur;
   }
   await insertPoints(track.id, locations);
+
+  // explored map ("fog of war") – stored on the phone only
+  try {
+    await addExplored(locations.map((l) => ({ lat: l.coords.latitude, lon: l.coords.longitude })), segmentStart);
+  } catch (e) {
+    console.warn('explore update failed', e);
+  }
 
   await updateTrackProgress(track.id, distance, track.next_buzz_m);
 

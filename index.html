@@ -3,79 +3,84 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Bracelet test</title>
-<style>
-  body { font-family: system-ui, sans-serif; max-width: 420px; margin: 20px auto; padding: 0 16px; }
-  button { font-size: 16px; padding: 12px; margin: 4px 0; width: 100%; border-radius: 8px; border: 1px solid #888; background: #f4f4f4; }
-  button:disabled { opacity: .4; }
-  #connect { background: #2563eb; color: #fff; border: none; }
-  #stop { background: #dc2626; color: #fff; border: none; }
-  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  label { display: block; margin: 14px 0 4px; font-weight: 600; }
-  input[type=range] { width: 100%; }
-  #status { margin: 10px 0; color: #555; }
-</style>
+<title>PiTrack – Fog of War</title>
+<meta name="description" content="Load your PiTrack save from your phone and uncover your personal map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="webapp/style.css">
 </head>
 <body>
-<h2>Bracelet test</h2>
-<button id="connect">Connect</button>
-<div id="status">Not connected</div>
+<div class="crt" aria-hidden="true"></div>
 
-<label>Intensity: <span id="iv">70</span> %</label>
-<input id="intensity" type="range" min="0" max="100" value="70">
+<!-- Phones / tablets -->
+<section id="screen-mobile" class="screen center" hidden>
+  <div class="panel">
+    <h1 class="logo small">PITRACK</h1>
+    <p class="blink">DESKTOP ONLY</p>
+    <p class="text">This map is made for a big screen.<br>Open this page on a computer with a webcam.</p>
+    <p class="text dim">Your phone holds the save – the computer only shows it.</p>
+  </div>
+</section>
 
-<label><input id="loop" type="checkbox"> Repeat until stopped</label>
+<!-- Title -->
+<section id="screen-title" class="screen center" hidden>
+  <div class="title-wrap">
+    <h1 class="logo">PITRACK</h1>
+    <p class="subtitle">~ FOG OF WAR ~</p>
+    <button id="btn-start" class="btn big blink-btn">▶ PRESS START</button>
+    <div class="how">
+      <p>HOW TO PLAY</p>
+      <ol>
+        <li>WALK WITH PITRACK – YOUR PHONE MAPS EVERY STREET</li>
+        <li>PHONE: <b>MY MAP → LOAD ON COMPUTER</b></li>
+        <li>HOLD THE CODE IN FRONT OF THE WEBCAM</li>
+      </ol>
+    </div>
+    <button id="btn-demo" class="btn link">TRY A DEMO SAVE</button>
+  </div>
+  <footer class="footer">
+    <span>NOTHING IS STORED HERE · YOUR MAP LIVES ON YOUR PHONE</span>
+    <a href="webapp/bracelet.html">BRACELET TEST</a>
+  </footer>
+</section>
 
-<label>Patterns</label>
-<div class="grid" id="patterns"></div>
-<button id="stop">Stop</button>
+<!-- Scan -->
+<section id="screen-scan" class="screen center" hidden>
+  <div class="window">
+    <div class="window-bar"><span>INSERT SAVE</span><button id="btn-scan-cancel" class="btn tiny">✕</button></div>
+    <div class="window-body">
+      <div class="video-wrap">
+        <video id="video" playsinline muted></video>
+        <div class="reticle" aria-hidden="true"></div>
+        <p id="cam-msg" class="cam-msg">STARTING CAMERA…</p>
+      </div>
+      <p class="text">HOLD YOUR PHONE'S CODE IN FRONT OF THE CAMERA</p>
+      <div id="slots" class="slots" aria-label="frames received"></div>
+      <div class="bar"><div id="bar-fill" class="bar-fill"></div></div>
+      <p id="scan-status" class="status">WAITING FOR SAVE…</p>
+    </div>
+  </div>
+</section>
 
-<script>
-const SERVICE = "7a1e0001-5b6c-4d2e-9f10-6a7b8c9d0e1f";
-const COMMAND = "7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f";
-const NAMES = ["", "Short tap", "Double tap", "Triple fast", "Long buzz",
-               "Heartbeat", "Ramp up", "Ramp down", "Slow pulse", "Constant on"];
-let cmd = null;
+<!-- Map -->
+<section id="screen-map" class="screen" hidden>
+  <div id="map"></div>
+  <canvas id="fog"></canvas>
+  <div class="hud">
+    <span class="hud-logo">PITRACK</span>
+    <span class="hud-stat">CELLS <b id="hud-cells">0</b></span>
+    <span class="hud-stat">EXPLORED <b id="hud-area">0</b> KM²</span>
+    <span class="hud-spacer"></span>
+    <button id="btn-center" class="btn tiny">⌖ CENTER</button>
+    <button id="btn-reload" class="btn tiny">LOAD NEW SAVE</button>
+    <button id="btn-eject" class="btn tiny">⏏ EJECT</button>
+  </div>
+</section>
 
-const $ = id => document.getElementById(id);
-const status = t => $("status").textContent = t;
-
-// Build pattern buttons 1-9
-NAMES.forEach((name, id) => {
-  if (!id) return;
-  const b = document.createElement("button");
-  b.textContent = id + " " + name;
-  b.onclick = () => send(id);
-  $("patterns").appendChild(b);
-});
-
-$("intensity").oninput = e => $("iv").textContent = e.target.value;
-$("stop").onclick = () => send(0);
-
-$("connect").onclick = async () => {
-  if (!navigator.bluetooth) { status("Web Bluetooth not available - use Chrome (Android/PC) or Bluefy (iPhone)"); return; }
-  try {
-    status("Searching...");
-    const dev = await navigator.bluetooth.requestDevice({
-      filters: [{ namePrefix: "Bracelet" }], optionalServices: [SERVICE] });
-    dev.addEventListener("gattserverdisconnected", () => { cmd = null; status("Disconnected"); });
-    const server = await dev.gatt.connect();
-    const svc = await server.getPrimaryService(SERVICE);
-    cmd = await svc.getCharacteristic(COMMAND);
-    status("Connected to " + dev.name);
-  } catch (e) { status("Error: " + e.message); }
-};
-
-// [pattern, intensity, repeat]  repeat 0 = loop until next command
-async function send(pattern) {
-  if (!cmd) { status("Connect first"); return; }
-  const intensity = +$("intensity").value;
-  const repeat = $("loop").checked ? 0 : 1;
-  try {
-    await cmd.writeValueWithoutResponse(new Uint8Array([pattern, intensity, repeat]));
-    status(pattern ? `Sent: ${NAMES[pattern]} @ ${intensity} %` : "Sent: stop");
-  } catch (e) { status("Send failed: " + e.message); }
-}
-</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script type="module" src="webapp/app.js"></script>
 </body>
 </html>
