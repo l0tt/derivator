@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, Share } from 'react-native';
-import { C } from '../ui/theme';
+import { C, T, radius } from '../ui/theme';
+import { Header } from '../ui/Chrome';
 import { getLatestTrackWithPoints, getPointsForTrack, getMarkersForTrack } from '../db';
 import { buildBody, isDummyServer } from '../sync';
 import { SERVER_URL } from '../config';
@@ -11,7 +12,7 @@ const TABS = ['Map', 'Path', 'Data'];
 const PREVIEW_POINTS = 25; // how many points to print in the Data tab (Share exports all)
 
 /** Testing view: the last recorded route and exactly what would be sent to the server. */
-export default function DataScreen({ onClose }) {
+export default function DataScreen({ header }) {
   const [tab, setTab] = useState('Map');
   const [track, setTrack] = useState(null);
   const [points, setPoints] = useState(null);
@@ -33,11 +34,8 @@ export default function DataScreen({ onClose }) {
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable onPress={onClose} hitSlop={12}><Text style={styles.back}>‹ Back</Text></Pressable>
-        <Text style={styles.title}>Route data</Text>
-        <View style={{ width: 52 }} />
-      </View>
+      <Header {...header} />
+      <Text style={[T.heading, { marginTop: 16 }]}>Route data</Text>
 
       {points === null ? (
         <View style={styles.center}><ActivityIndicator color={C.muted} /></View>
@@ -99,16 +97,16 @@ const styles = StyleSheet.create({
   back: { color: C.text, fontSize: 17, width: 52 },
   title: { color: C.text, fontSize: 17, fontWeight: '600' },
   meta: { color: C.muted, fontSize: 13, textAlign: 'center', marginTop: 10 },
-  tabs: { flexDirection: 'row', backgroundColor: C.surface, borderRadius: 10, padding: 3, marginTop: 14 },
-  tab: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  tabs: { flexDirection: 'row', borderWidth: 2, borderColor: C.line, ...radius, padding: 3, marginTop: 14 },
+  tab: { flex: 1, paddingVertical: 8, ...radius, alignItems: 'center' },
   tabOn: { backgroundColor: C.line },
   tabText: { color: C.muted, fontSize: 14, fontWeight: '500' },
   tabTextOn: { color: C.text },
-  panel: { flex: 1, marginTop: 14, borderRadius: 16, overflow: 'hidden', backgroundColor: C.surface },
+  panel: { flex: 1, marginTop: 14, ...radius, overflow: 'hidden', borderWidth: 2, borderColor: C.line },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { color: C.muted, fontSize: 15, textAlign: 'center', lineHeight: 22 },
   req: { color: C.warn, fontSize: 12, fontFamily: 'Menlo', marginBottom: 4 },
   code: { color: C.text, fontSize: 11, fontFamily: 'Menlo', marginTop: 8, lineHeight: 15 },
-  share: { marginTop: 12, borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingVertical: 14, alignItems: 'center' },
+  share: { marginTop: 12, borderWidth: 1, borderColor: C.line, ...radius, paddingVertical: 14, alignItems: 'center' },
   shareText: { color: C.text, fontSize: 16, fontWeight: '600' },
 });

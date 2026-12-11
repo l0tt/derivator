@@ -3,11 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PiTrack Map</title>
-<meta name="description" content="Load your PiTrack save from your phone and uncover your personal map.">
+<title>Derivator Map</title>
+<meta name="description" content="Load your Derivator save from your phone and uncover your personal map.">
+<link rel="icon" type="image/png" href="webapp/img/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/maplibre-gl/4.7.1/maplibre-gl.css">
 <link rel="stylesheet" href="webapp/style.css">
@@ -17,34 +18,34 @@
 <!-- Phones / tablets -->
 <section id="screen-mobile" class="screen center" hidden>
   <div class="box">
-    <p class="h">PITRACK</p>
-    <p>DESKTOP ONLY.</p>
-    <p class="dim">OPEN THIS PAGE ON A COMPUTER WITH A WEBCAM.</p>
-    <p class="dim small"><a href="?dev">DEV MODE</a></p>
+    <p class="h">Derivator</p>
+    <p>Desktop only.</p>
+    <p class="dim">Open this page on a computer with a webcam.</p>
+    <p class="dim small"><a href="?dev">Dev mode</a></p>
   </div>
 </section>
 
 <!-- Title -->
 <section id="screen-title" class="screen center" hidden>
   <div class="menu">
-    <p class="h big">PITRACK</p>
-    <p class="dim">FOG OF WAR</p>
+    <p class="h big">Derivator</p>
 
     <nav class="options">
-      <button id="btn-start" class="opt">LOAD SAVE</button>
-      <button id="btn-dev" class="opt">DEV MODE</button>
+      <button id="btn-start" class="opt">Load save</button>
+      <button id="btn-dev" class="opt">Dev mode</button>
     </nav>
 
     <div class="box how">
-      <p>HOW TO PLAY</p>
-      <p class="dim">1. WALK WITH PITRACK</p>
-      <p class="dim">2. PHONE: MY MAP &gt; LOAD ON COMPUTER</p>
-      <p class="dim">3. SHOW THE CODE TO THE WEBCAM</p>
+      <p class="h">How to play</p>
+      <p class="dim">1. Walk – in Route or Game mode</p>
+      <p class="dim">2. Press the button to mark a spot</p>
+      <p class="dim">3. On the phone: My map › To computer</p>
+      <p class="dim">4. Show the code to the webcam</p>
     </div>
   </div>
   <footer class="footer dim small">
-    <span>NOTHING IS STORED HERE. YOUR MAP LIVES ON YOUR PHONE.</span>
-    <a href="webapp/bracelet.html">BRACELET TEST</a>
+    <span>Nothing is stored here. Your map lives on your phone.</span>
+    <a href="webapp/bracelet.html">Bracelet test</a>
   </footer>
 </section>
 
@@ -52,16 +53,16 @@
 <section id="screen-scan" class="screen center" hidden>
   <div class="box scan">
     <div class="row">
-      <p>INSERT SAVE</p>
-      <button id="btn-scan-cancel" class="opt inline">BACK</button>
+      <p>Insert save</p>
+      <button id="btn-scan-cancel" class="opt inline">Back</button>
     </div>
     <div class="video-wrap">
       <video id="video" playsinline muted></video>
-      <p id="cam-msg" class="cam-msg small">STARTING CAMERA...</p>
+      <p id="cam-msg" class="cam-msg small">Starting camera…</p>
     </div>
-    <p class="dim small">HOLD YOUR PHONE'S CODE IN FRONT OF THE CAMERA</p>
+    <p class="dim small">Hold your phone's code in front of the camera</p>
     <div id="slots" class="slots" aria-label="frames received"></div>
-    <p id="scan-status" class="small">WAITING...</p>
+    <p id="scan-status" class="small">Waiting…</p>
   </div>
 </section>
 
@@ -69,16 +70,16 @@
 <section id="screen-map" class="screen" hidden>
   <div id="map"></div>
   <canvas id="fog"></canvas>
-  <div class="hud small">
-    <span>PITRACK</span>
-    <span id="hud-dev" class="tag" hidden>DEV</span>
-    <span class="dim">CELLS <span id="hud-cells" class="fg">0</span></span>
-    <span class="dim">KM2 <span id="hud-area" class="fg">0</span></span>
-    <span class="dim">MARKS <span id="hud-marks" class="red">0</span></span>
+  <canvas id="marks"></canvas>
+  <div class="hud">
+    <span class="brand">Derivator</span>
+    <span class="dim">Cells <span id="hud-cells" class="fg">0</span></span>
+    <span class="dim">km² <span id="hud-area" class="fg">0</span></span>
+    <span class="dim">Marks <span id="hud-marks" class="accent">0</span></span>
     <span class="spacer"></span>
-    <button id="btn-center" class="opt inline">CENTER</button>
-    <button id="btn-reload" class="opt inline">LOAD SAVE</button>
-    <button id="btn-eject" class="opt inline">EJECT</button>
+    <button id="btn-center" class="opt inline">Center</button>
+    <button id="btn-reload" class="opt inline">Load save</button>
+    <button id="btn-eject" class="opt inline">Eject</button>
   </div>
 </section>
 

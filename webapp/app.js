@@ -1,4 +1,4 @@
-// PiTrack – Fog of War website.
+// Derivator – Fog of War website.
 // The explored map lives on the phone. This page reads it from animated QR codes
 // via the webcam, keeps it in memory only, and draws it as a fog-of-war map.
 // Nothing is stored in the browser and nothing is sent anywhere.
@@ -43,7 +43,7 @@ const $ = (id) => document.getElementById(id);
 const screens = ['mobile', 'title', 'scan', 'map'];
 let current = 'title';
 let cells = null;   // [[x, y]] explored cells – in memory only
-let markers = [];   // [{ lat, lon }] places saved with the bracelet button (red dots)
+let markers = [];   // [{ lat, lon }] places saved with the button (round orange dots)
 
 // Dev mode: open the map with a sample save, no phone/webcam needed, works on any screen.
 // Start it with the DEV MODE menu item or by opening the page with ?dev
@@ -82,8 +82,8 @@ let scanning = false;
 async function startScan() {
   collector.reset();
   renderSlots();
-  setStatus('WAITING...');
-  $('cam-msg').textContent = 'STARTING CAMERA...';
+  setStatus('Waiting…');
+  $('cam-msg').textContent = 'Starting camera…';
   show('scan');
   try {
     stream = await navigator.mediaDevices.getUserMedia({
@@ -91,8 +91,8 @@ async function startScan() {
       audio: false,
     });
   } catch (e) {
-    $('cam-msg').textContent = 'NO CAMERA ACCESS';
-    setStatus(e.name === 'NotAllowedError' ? 'ALLOW THE CAMERA AND TRY AGAIN.' : `CAMERA ERROR: ${e.message.toUpperCase()}`, 'err');
+    $('cam-msg').textContent = 'No camera access';
+    setStatus(e.name === 'NotAllowedError' ? 'Allow the camera and try again.' : `Camera error: ${e.message}`, 'err');
     return;
   }
   video.srcObject = stream;
@@ -127,22 +127,22 @@ function scanLoop() {
 function onFrame(text) {
   const r = collector.add(text);
   if (!r.ok) {
-    setStatus(r.reason === 'frame from another save' ? 'DIFFERENT SAVE. PRESS BACK AND RETRY.' : 'NOT A PITRACK CODE.', 'err');
+    setStatus(r.reason === 'frame from another save' ? 'Different save. Press Back and retry.' : 'Not a Derivator code.', 'err');
     return;
   }
   if (r.isNew) renderSlots();
-  setStatus(`LOADING ${r.got}/${r.total}`);
+  setStatus(`Loading ${r.got}/${r.total}`);
   if (!collector.done()) return;
 
   try {
     const loaded = collector.save();
     stopScan();
-    setStatus('SAVE LOADED.', 'ok');
+    setStatus('Save loaded.', 'ok');
     setTimeout(() => openMap(loaded), 500);
   } catch (e) {
     collector.reset();
     renderSlots();
-    setStatus(`${e.message.toUpperCase()}`, 'err');
+    setStatus(`${e.message}`, 'err');
   }
 }
 
@@ -205,14 +205,21 @@ const FOG_PIXEL = 4;        // screen px per fog pixel → chunky 8-bit pixels
 const CLOUD_SIZE = 36;      // cloud size in fog pixels (~150 screen px), same at every zoom
 const EDGE_SOFTNESS = 1.5;  // fog thins out over this many cells around explored ground
 const MAX_EDGE = 20;        // cap for the soft edge, in fog pixels
-const FOG_SHADES = [[0, 0, 0], [14, 14, 14], [28, 28, 28]]; // dense → thin
+// Colours from the CSS variables in style.css, with fallbacks
+function cssRgb(name, fallback) {
+  const h = getComputedStyle(document.documentElement).getPropertyValue(name).trim().replace('#', '');
+  return /^[0-9a-f]{6}$/i.test(h) ? [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) : fallback;
+}
+const FOG_SHADES = [cssRgb('--fog', [0, 0, 0]), [14, 14, 14], [28, 28, 28]]; // dense → thin
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
-const MARKER_PX = ((255 << 24) | (60 << 16) | (60 << 8) | 224) >>> 0; // red #e03c3c
-const OUTLINE_PX = (255 << 24) >>> 0;                                  // black
+const MARKER_RADIUS = 7;    // marker dot radius in screen px (round, sharp, same size at every zoom)
+const markerColor = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ffa900';
 const SHADE_PX = FOG_SHADES.map(([r, g, b]) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0);
 
 const fog = $('fog');
 const fogCtx = fog.getContext('2d');
+const marks = $('marks');          // markers: a separate full-resolution canvas above the fog
+const marksCtx = marks.getContext('2d');
 let fogImg = null, mask = null, tmp = null;
 
 function resizeFog() {
@@ -223,6 +230,12 @@ function resizeFog() {
   fog.style.width = `${fog.width * FOG_PIXEL}px`;
   fog.style.height = `${fog.height * FOG_PIXEL}px`;
   fogImg = fogCtx.createImageData(fog.width, fog.height);
+  const dpr = window.devicePixelRatio || 1;
+  marks.width = Math.round(w * dpr);
+  marks.height = Math.round(h * dpr);
+  marks.style.width = `${w}px`;
+  marks.style.height = `${h}px`;
+  marksCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
   mask = new Float32Array(fog.width * fog.height);
   tmp = new Float32Array(fog.width * fog.height);
   drawFog();
@@ -275,22 +288,22 @@ function drawFog() {
     }
   }
 
-  // 4. markers: red 3×3 fog-pixel dots with a black outline, same size at every zoom
-  for (const m of markers) {
-    const p = map.project([m.lat, m.lon]);
-    const cx = Math.floor(p.x / FOG_PIXEL) - gx0, cy = Math.floor(p.y / FOG_PIXEL) - gy0;
-    if (cx < -2 || cy < -2 || cx > W + 1 || cy > H + 1) continue;
-    for (let dy = -2; dy <= 2; dy++) {
-      for (let dx = -2; dx <= 2; dx++) {
-        const x = cx + dx, y = cy + dy;
-        if (x < 0 || y < 0 || x >= W || y >= H) continue;
-        const ring = Math.abs(dx) === 2 || Math.abs(dy) === 2;
-        if (ring && Math.abs(dx) === 2 && Math.abs(dy) === 2) continue; // rounded corners
-        out[y * W + x] = ring ? OUTLINE_PX : MARKER_PX;
-      }
-    }
-  }
   fogCtx.putImageData(fogImg, 0, 0);
+
+  // 4. markers: round orange dots with a black ring, drawn sharp on top of the fog
+  const { clientWidth: mw, clientHeight: mh } = $('map');
+  marksCtx.clearRect(0, 0, mw, mh);
+  marksCtx.fillStyle = markerColor();
+  marksCtx.strokeStyle = '#000';
+  marksCtx.lineWidth = 3;
+  for (const m of markers) {
+    const p = map.latLngToContainerPoint([m.lat, m.lon]);
+    if (p.x < -10 || p.y < -10 || p.x > mw + 10 || p.y > mh + 10) continue;
+    marksCtx.beginPath();
+    marksCtx.arc(p.x, p.y, MARKER_RADIUS, 0, Math.PI * 2);
+    marksCtx.stroke();
+    marksCtx.fill();
+  }
 }
 
 // Running-sum box blur along one axis. `step` moves along the line, `stride` to the next line.
@@ -348,7 +361,6 @@ function centerOnCells() {
 function openMap(save) {
   cells = save.cells;
   markers = save.markers || [];
-  $('hud-dev').hidden = !dev;
   $('hud-marks').textContent = String(markers.length);
   $('hud-cells').textContent = cells.length.toLocaleString('en');
   $('hud-area').textContent = (cellsAreaM2(cells) / 1e6).toFixed(2);

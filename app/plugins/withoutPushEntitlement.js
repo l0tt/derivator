@@ -1,5 +1,5 @@
 // Free Apple accounts ("Personal Team") cannot sign apps with push notification
-// entitlements. PiTrack only uses *local* notifications, so remove it.
+// entitlements. Derivator only uses *local* notifications, so remove it.
 const { withEntitlementsPlist } = require('expo/config-plugins');
 
 module.exports = function withoutPushEntitlement(config) {

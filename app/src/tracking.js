@@ -10,9 +10,11 @@ import {
   endTrack,
 } from './db';
 import { haversine } from './geo';
-import { maybeAutoSync } from './sync';
 import { updateNavigation, clearNavigation } from './navigation';
 import { addExplored } from './explore';
+import { tickGame } from './game';
+import { loadPrefs, isJoystick } from './prefs';
+import { getMeta, setMeta } from './db';
 
 // Ignore fixes worse than this (meters) – avoids GPS jumps inflating distance.
 const MAX_ACCURACY_M = 50;
@@ -24,7 +26,23 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
     console.warn('location task error', error);
     return;
   }
-  const locations = (data?.locations || []).filter(
+  await handleLocations(data?.locations || []);
+});
+
+/**
+ * Everything that happens with new positions – real GPS (task above) or the joystick (sim.js):
+ * save points, distance, fog-of-war cells, navigation cues, game signals.
+ */
+let queue = Promise.resolve();
+export function handleLocations(raw) {
+  // one update at a time (real GPS + joystick can overlap) – keeps distance + database consistent
+  const run = queue.then(() => processLocations(raw));
+  queue = run.catch((e) => console.warn('location update failed', e));
+  return run;
+}
+
+async function processLocations(raw) {
+  const locations = raw.filter(
     (l) => l.coords.accuracy == null || l.coords.accuracy <= MAX_ACCURACY_M
   );
   if (!locations.length) return;
@@ -52,7 +70,7 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
 
   await updateTrackProgress(track.id, distance, track.next_buzz_m);
 
-  // navigation: arrows, turn buzzes, rerouting, arrival
+  // navigation: arrows, turn buzzes, off-route buzzing, arrival
   try {
     const arrived = await updateNavigation(locations[locations.length - 1]);
     if (arrived) await stopRecordingOnly(); // keep nav state so the screen can show "Arrived"
@@ -60,11 +78,20 @@ TaskManager.defineTask(LOCATION_TASK, async ({ data, error }) => {
     console.warn('navigation update failed', e);
   }
 
-  await maybeAutoSync();
-});
+  // game mode: play a signal if it's time (works with the phone locked – this runs on every GPS update)
+  try {
+    await tickGame();
+  } catch (e) {
+    console.warn('game tick failed', e);
+  }
+
+}
 
 export async function stopRecordingOnly() {
-  if (await isTracking()) await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  await setMeta('simActive', '');
+  if (await Location.hasStartedLocationUpdatesAsync(LOCATION_TASK)) {
+    await Location.stopLocationUpdatesAsync(LOCATION_TASK);
+  }
   await endTrack();
 }
 
@@ -75,13 +102,22 @@ export async function requestLocationPermissions() {
   if (bg.status !== 'granted') {
     return {
       ok: false,
-      reason: 'Background location not allowed. Set Settings > PiTrack > Location to "Always".',
+      reason: 'Background location not allowed. Set Settings > Derivator > Location to "Always".',
     };
   }
   return { ok: true };
 }
 
 export async function startTracking() {
+  await loadPrefs();
+
+  // Test tools → Joystick: no real GPS, positions come from the joystick (sim.js → handleLocations)
+  if (isJoystick()) {
+    await startTrack(0);
+    await setMeta('simActive', '1');
+    return { ok: true };
+  }
+
   const perm = await requestLocationPermissions();
   if (!perm.ok) return perm;
 
@@ -103,5 +139,6 @@ export async function stopTracking() {
 }
 
 export async function isTracking() {
+  if ((await getMeta('simActive', '')) === '1') return true;
   return Location.hasStartedLocationUpdatesAsync(LOCATION_TASK);
 }

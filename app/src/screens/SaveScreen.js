@@ -3,17 +3,21 @@ import { View, Text, Pressable, StyleSheet, ActivityIndicator, useWindowDimensio
 import Svg, { Rect } from 'react-native-svg';
 import QRCode from 'react-native-qrcode-svg';
 import { useKeepAwake } from 'expo-keep-awake';
-import { C, num } from '../ui/theme';
-import { getExplored } from '../explore';
+import { C, num, radius } from '../ui/theme';
+import { getExplored, getExploredForTrack } from '../explore';
+import { getLastFinishedTrack } from '../db';
+import { Header } from '../ui/Chrome';
+import { T } from '../ui/theme';
 import { saveToFrames, lonLatToCell } from '../savecode';
 
 const FRAME_MS = 350; // how long each QR frame is shown
 
 /**
- * "Load on computer": your explored map (stored only on this phone) as a looping
+ * "To computer": your explored map (stored only on this phone) as a looping
  * sequence of QR codes. The website (../index.html + ../webapp/) reads them with the webcam.
+ * Props: header, scope = 'all' (every walk) | 'walk' (only the walk that just ended)
  */
-export default function SaveScreen({ onClose }) {
+export default function SaveScreen({ header, scope = 'all' }) {
   useKeepAwake();
   const { width } = useWindowDimensions();
   const [explored, setExplored] = useState(null);
@@ -21,8 +25,13 @@ export default function SaveScreen({ onClose }) {
   const [paused, setPaused] = useState(false);
 
   useEffect(() => {
-    getExplored().then(setExplored).catch((e) => setExplored({ error: e.message }));
-  }, []);
+    const load = async () => {
+      if (scope !== 'walk') return getExplored();
+      const t = await getLastFinishedTrack();
+      return t ? getExploredForTrack(t.id) : { cells: [], markers: [], count: 0, km2: 0 };
+    };
+    load().then(setExplored).catch((e) => setExplored({ error: e.message }));
+  }, [scope]);
 
   const frames = useMemo(
     () => (explored?.cells ? saveToFrames({ cells: explored.cells, markers: explored.markers }) : []),
@@ -39,11 +48,8 @@ export default function SaveScreen({ onClose }) {
 
   return (
     <View style={styles.root}>
-      <View style={styles.header}>
-        <Pressable onPress={onClose} hitSlop={12}><Text style={styles.back}>‹ Back</Text></Pressable>
-        <Text style={styles.title}>My map</Text>
-        <View style={{ width: 52 }} />
-      </View>
+      <Header {...header} />
+      <Text style={[T.heading, { marginTop: 16 }]}>{scope === 'walk' ? 'This walk' : 'All walks'}</Text>
 
       {!explored ? (
         <View style={styles.center}><ActivityIndicator color={C.muted} /></View>
@@ -74,7 +80,7 @@ export default function SaveScreen({ onClose }) {
                 {paused ? 'Paused · tap to continue' : `Frame ${frame + 1}/${frames.length} · tap to pause`}
               </Text>
               <Text style={styles.hint}>
-                Open the PiTrack website on a computer → Press Start → hold this screen in front of the webcam.
+                Open the Derivator website on a computer → Load save → hold this screen in front of the webcam.
                 Your map stays on this phone.
               </Text>
             </>
@@ -139,11 +145,11 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   empty: { color: C.muted, fontSize: 15, textAlign: 'center', lineHeight: 22 },
   statsRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
-  stat: { flex: 1, backgroundColor: C.surface, borderRadius: 14, padding: 14 },
+  stat: { flex: 1, borderWidth: 2, borderColor: C.line, ...radius, padding: 14 },
   statValue: { color: C.text, fontSize: 22, fontWeight: '600' },
   statLabel: { color: C.muted, fontSize: 13, marginTop: 2 },
-  preview: { flex: 1, minHeight: 90, marginTop: 12, borderRadius: 14, backgroundColor: C.surface, overflow: 'hidden' },
-  qrWrap: { alignSelf: 'center', marginTop: 14, borderRadius: 10, overflow: 'hidden' },
+  preview: { flex: 1, minHeight: 90, marginTop: 12, ...radius, borderWidth: 2, borderColor: C.line, overflow: 'hidden' },
+  qrWrap: { alignSelf: 'center', marginTop: 14, ...radius, overflow: 'hidden' },
   frameLabel: { color: C.muted, fontSize: 13, textAlign: 'center', marginTop: 10 },
   hint: { color: C.faint, fontSize: 12, textAlign: 'center', marginTop: 8, lineHeight: 17 },
 });

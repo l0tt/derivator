@@ -1,4 +1,4 @@
-// PiTrack save code, version 2.
+// Derivator save code, version 2.
 // KEEP IDENTICAL: webapp/savecode.js (website) and app/src/savecode.js (phone).
 //
 // A save = { cells, markers }
@@ -17,11 +17,11 @@
 // Version 1 saves (cells only) still load, with no markers.
 //
 // QR frames (plain text, one per QR code):
-//   PT1:<saveId>:<i>/<n>:<base64url chunk>      i = 1..n
+//   DV1:<saveId>:<i>/<n>:<base64url chunk>      i = 1..n
 // saveId = hash of the whole payload, so frames of two different saves never mix.
 
 export const CELL_ZOOM = 20;
-export const FRAME_PREFIX = 'PT1';
+export const FRAME_PREFIX = 'DV1';
 export const FRAME_CHARS = 500; // base64url characters per QR frame
 const VERSION = 2;
 const MARKER_SCALE = 1e5; // 1e-5 degrees ≈ 1 m
@@ -236,7 +236,7 @@ export function saveToFrames(save, chunkChars = FRAME_CHARS) {
 /**
  * Collects scanned frames in any order.
  *   const c = new FrameCollector();
- *   c.add(text) → { ok, id, got, total, isNew }   (ok=false: not a PiTrack frame / other save)
+ *   c.add(text) → { ok, id, got, total, isNew }   (ok=false: not a Derivator frame / other save)
  *   c.done()    → true once every frame is there
  *   c.save()    → decoded { cells, markers }
  */
@@ -252,8 +252,8 @@ export class FrameCollector {
   }
 
   add(text) {
-    const m = /^PT1:([0-9a-z]+):(\d+)\/(\d+):([A-Za-z0-9_-]*)$/.exec(String(text).trim());
-    if (!m) return { ok: false, reason: 'not a PiTrack code' };
+    const m = /^DV1:([0-9a-z]+):(\d+)\/(\d+):([A-Za-z0-9_-]*)$/.exec(String(text).trim());
+    if (!m) return { ok: false, reason: 'not a Derivator code' };
     const [, id, iStr, nStr, chunk] = m;
     const i = Number(iStr), n = Number(nStr);
     if (!n || i < 1 || i > n) return { ok: false, reason: 'broken frame' };

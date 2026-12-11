@@ -3,7 +3,7 @@
 // Between two consecutive points the line is filled in, so walking fast leaves no gaps.
 import { lonLatToCell, cellsAreaM2 } from './savecode';
 import { haversine } from './geo';
-import { insertCells, getAllCells, getAllTracks, getPointsForTrack, getAllMarkers, getMeta, setMeta } from './db';
+import { insertCells, getAllCells, getAllTracks, getPointsForTrack, getAllMarkers, getMarkersForTrack, getMeta, setMeta } from './db';
 
 const STEP_M = 8;      // sample the line between two points every 8 m (cells are ≥ 20 m)
 const MAX_GAP_M = 200; // farther apart → GPS jump or a pause, don't draw a line across it
@@ -46,6 +46,18 @@ export async function backfillExplored() {
     await insertCells(cellsForPath(pts), t.started_at);
   }
   await setMeta('cellsBackfilled', '1');
+}
+
+/** Only one walk (route or game): its cells + its markers. Same shape as getExplored(). */
+export async function getExploredForTrack(trackId) {
+  const seen = new Set();
+  const cells = [];
+  for (const c of cellsForPath(await getPointsForTrack(trackId))) {
+    const k = c[0] + ',' + c[1];
+    if (!seen.has(k)) { seen.add(k); cells.push(c); }
+  }
+  const markers = (await getMarkersForTrack(trackId)).map((m) => ({ lat: m.lat, lon: m.lon }));
+  return { cells, markers, count: cells.length, km2: cellsAreaM2(cells) / 1e6 };
 }
 
 /** { cells: [[x, y]], markers: [{ lat, lon }], count, km2 } */

@@ -1,91 +1,151 @@
-// Shared bits of the main screens: header with bracelet badge, and the status footer.
-import { View, Text, Pressable, StyleSheet, ActivityIndicator } from 'react-native';
-import { C, num, timeAgo } from './theme';
+// Shared bits of the screens – same look as the website (simple, a little handmade, orange highlight):
+//   Header (Derivator = home + Phone/Bracelet badge), Menu (▶ cursor options), PixelButton, StatusFooter.
+// Restyle freely – logic lives elsewhere (see UI-GUIDE.md).
+import { useState } from 'react';
+import { View, Text, Pressable, StyleSheet } from 'react-native';
+import { C, T, S, BORDER, timeAgo, radius, hand } from './theme';
 
-export function Header({ ble, devMode, onPiMenu, right }) {
+/**
+ * Props:
+ *   ble          { status, lastEvent } from ble.js
+ *   playMode     'bracelet' | 'phone'
+ *   onModeMenu   tap on the badge (switch bracelet / phone)
+ *   onHome       tap on "Derivator" → back to Home (swiping right does the same, see App.js)
+ *   onTestTools  long-press on "Derivator" (hidden Test tools)
+ *   right        optional extra element
+ */
+export function Header({ ble, playMode, onModeMenu, onHome, onTestTools, right }) {
   const connected = ble.status === 'connected';
-  const label = connected ? 'Bracelet' : devMode ? 'DEV' : 'Reconnecting…';
+  const phone = playMode === 'phone';
+  const label = phone ? 'Phone' : connected ? 'Bracelet' : 'Searching…';
+  const dot = phone ? C.text : connected ? C.ok : C.warn;
   return (
     <View style={styles.header}>
-      <Text style={styles.brand}>PiTrack</Text>
+      <Pressable onPress={onHome} onLongPress={onTestTools} delayLongPress={600} hitSlop={8} style={styles.brand}>
+        <Text style={T.label}>Derivator</Text>
+      </Pressable>
       <View style={styles.headerRight}>
         {right}
-        <Pressable onPress={onPiMenu} hitSlop={10} style={styles.pill}>
-          <View style={[styles.pillDot, { backgroundColor: connected ? C.ok : C.warn }]} />
-          <Text style={styles.pillText}>{label}</Text>
+        <Pressable onPress={onModeMenu} hitSlop={10} style={styles.badge}>
+          <View style={[styles.badgeDot, { backgroundColor: dot }]} />
+          <Text style={T.small}>{label}</Text>
         </Pressable>
       </View>
     </View>
   );
 }
 
-export function StatusFooter({ ble, stats, lastSync, syncing, dummyServer, onSync, onTestBuzz, onShowData, onShowSave }) {
+/**
+ * Text menu with a ▶ cursor, like the website.
+ *   items  [{ key, label, sub?, onPress, color? }]
+ * The cursor follows the finger (pressed item); `selected` keeps it on one item.
+ */
+export function Menu({ items, selected }) {
+  const [pressed, setPressed] = useState(null);
+  return (
+    <View style={{ gap: S.md }}>
+      {items.map((it) => {
+        const on = (pressed ?? selected) === it.key;
+        return (
+          <Pressable
+            key={it.key}
+            onPress={it.onPress}
+            onPressIn={() => setPressed(it.key)}
+            onPressOut={() => setPressed(null)}
+            style={styles.menuItem}
+          >
+            <Text style={[T.heading, styles.cursor, { opacity: on ? 1 : 0 }]}>▶</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[T.heading, on && { color: C.accent }, it.color && { color: it.color }]}>{it.label}</Text>
+              {it.sub ? <Text style={[T.small, { marginTop: 4 }]}>{it.sub}</Text> : null}
+            </View>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Hand-drawn button: ink border, slight tilt; `filled` = orange background; `color` e.g. C.danger. */
+export function PixelButton({ title, onPress, filled, color, disabled, style, tilt = 0 }) {
+  const c = color || (filled ? C.accent : C.text);
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [
+        styles.button,
+        hand(tilt),
+        { borderColor: c, backgroundColor: filled ? c : C.bg },
+        (pressed || disabled) && { opacity: 0.6 },
+        style,
+      ]}
+    >
+      <Text style={[T.label, { color: filled ? C.bg : c }]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * Status panel at the bottom of Home. Tap its title to open/close it.
+ *   open, onToggle  open state (saved in prefs)
+ *   dev             always true here – the panel only shows in Dev mode
+ */
+export function StatusFooter({ ble, onTestBuzz, onShowData, open, onToggle, dev }) {
   return (
     <View style={styles.footer}>
-      <View style={styles.row}>
-        <Text style={styles.rowLabel}>Last command</Text>
-        <Text style={styles.rowValue} numberOfLines={1}>
-          {ble.lastEvent
-            ? `${ble.lastEvent.msg || ble.lastEvent.pattern || ble.lastEvent.type} · ${timeAgo(ble.lastEvent.at)}`
-            : '—'}
+      <Pressable onPress={onToggle} hitSlop={8} style={[styles.row, open && styles.rowLine]}>
+        <Text style={T.label}>Status</Text>
+        <Text style={T.small}>{open ? 'Hide ▾' : 'Show ▸'}</Text>
+      </Pressable>
+      {open ? (
+        <>
+      <Row label="Last signal">
+        <Text style={[T.small, styles.value]} numberOfLines={1}>
+          {ble.lastEvent ? `${ble.lastEvent.msg || ble.lastEvent.type} · ${timeAgo(ble.lastEvent.at)}` : '—'}
         </Text>
-      </View>
-      <View style={styles.sep} />
-      <View style={styles.row}>
-        <Text style={styles.rowLabel}>
-          Upload{dummyServer ? <Text style={styles.tag}>  DUMMY</Text> : null}
-        </Text>
-        <View style={styles.rowRight}>
-          <Text style={[styles.rowValue, num]}>
-            {stats.unsyncedPoints > 0 ? `${stats.unsyncedPoints} waiting` : `done · ${timeAgo(lastSync)}`}
-          </Text>
-          <Pressable onPress={onSync} disabled={syncing} hitSlop={10}>
-            {syncing ? <ActivityIndicator size="small" color={C.muted} /> : <Text style={styles.link}>Sync</Text>}
-          </Pressable>
-        </View>
-      </View>
-      <View style={styles.sep} />
-      <View style={styles.row}>
-        <Text style={styles.rowLabel}>My map</Text>
-        <Pressable onPress={onShowSave} hitSlop={10}>
-          <Text style={styles.link}>Load on computer</Text>
-        </Pressable>
-      </View>
-      <View style={styles.sep} />
-      <View style={styles.row}>
-        <Text style={styles.rowLabel}>Route data</Text>
-        <Pressable onPress={onShowData} hitSlop={10}>
-          <Text style={styles.link}>View</Text>
-        </Pressable>
-      </View>
-      <View style={styles.sep} />
-      <View style={styles.row}>
-        <Text style={styles.rowLabel}>Vibration</Text>
-        <Pressable onPress={onTestBuzz} hitSlop={10}>
-          <Text style={styles.link}>Test</Text>
-        </Pressable>
-      </View>
+      </Row>
+      {dev ? (
+        <Row label="Route data">
+          <Pressable onPress={onShowData} hitSlop={10}><Text style={T.label}>View</Text></Pressable>
+        </Row>
+      ) : null}
+      <Row label="Vibration" last>
+        <Pressable onPress={onTestBuzz} hitSlop={10}><Text style={T.label}>Test</Text></Pressable>
+      </Row>
+        </>
+      ) : null}
+    </View>
+  );
+}
+
+function Row({ label, children, last }) {
+  return (
+    <View style={[styles.row, !last && styles.rowLine]}>
+      <Text style={T.small}>{label}</Text>
+      <View style={styles.rowRight}>{children}</View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 8 },
-  headerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  brand: { color: C.text, fontSize: 20, fontWeight: '600', letterSpacing: -0.3 },
-  pill: {
-    flexDirection: 'row', alignItems: 'center', gap: 7,
-    backgroundColor: C.surface, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7,
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: S.sm },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: S.sm },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: S.sm },
+  badge: {
+    flexDirection: 'row', alignItems: 'center', gap: S.sm, ...radius,
+    borderWidth: 2, borderColor: C.border, paddingHorizontal: S.sm + 2, paddingVertical: 5,
   },
-  pillDot: { width: 7, height: 7, borderRadius: 4 },
-  pillText: { color: C.text, fontSize: 13, fontWeight: '500' },
+  badgeDot: { width: 8, height: 8, borderRadius: 4 },
 
-  footer: { backgroundColor: C.surface, borderRadius: 16, paddingHorizontal: 16 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 14, gap: 12 },
-  rowRight: { flexDirection: 'row', alignItems: 'center', gap: 14 },
-  rowLabel: { color: C.muted, fontSize: 15 },
-  rowValue: { color: C.text, fontSize: 15, flexShrink: 1 },
-  tag: { color: C.warn, fontSize: 10, fontWeight: '700', letterSpacing: 1 },
-  link: { color: C.text, fontSize: 15, fontWeight: '600' },
-  sep: { height: StyleSheet.hairlineWidth, backgroundColor: C.line },
+  menuItem: { flexDirection: 'row', alignItems: 'flex-start' },
+  cursor: { width: 30, color: C.accent },
+
+  button: { borderWidth: BORDER, paddingVertical: S.md, paddingHorizontal: S.md, alignItems: 'center', ...radius },
+
+  footer: { borderWidth: 2, borderColor: C.line, paddingHorizontal: S.md, ...radius },
+  row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 12, gap: S.md },
+  rowLine: { borderBottomWidth: 2, borderBottomColor: C.line },
+  rowRight: { flexDirection: 'row', alignItems: 'center', gap: S.md, flexShrink: 1 },
+  value: { color: C.text, flexShrink: 1 },
 });

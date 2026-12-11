@@ -119,7 +119,7 @@ export function arrowForType(type) {
  * @param pos      { lat, lon }
  * @param lastSeg  segment index from the previous update (keeps us moving forward on loops)
  * @returns { arrow: 'left'|'right'|'uturn'|'straight'|'arrived', distToTurn, remaining,
- *            offRoute, offRouteM, seg, cueId }
+ *            offRoute, offRouteM, seg, cueId, target }   target = next turn point (or destination)
  */
 export function computeProgress(route, pos, lastSeg = 0) {
   const { coords, cum, steps } = route;
@@ -139,16 +139,20 @@ export function computeProgress(route, pos, lastSeg = 0) {
   const remaining = Math.max(0, total - along);
   const toGoal = haversine(pos, coords[coords.length - 1]);
 
-  const base = { remaining, offRouteM: best.dist, offRoute: best.dist > NAV.offRouteMeters, seg: best.seg };
-
-  if (remaining <= NAV.arriveMeters || toGoal <= NAV.arriveMeters) {
-    return { ...base, arrow: 'arrived', distToTurn: 0, cueId: 'arrived' };
-  }
-
   // next maneuver ahead of us (skip "depart" and plain "straight" steps)
   const next = steps.find(
     (s, i) => i > 0 && cum[s.wp] > along + 1 && s.type !== 6 && s.type !== 11
   );
+
+  // where the compass arrow points: the next turn point (the turn itself is signalled by the buzz),
+  // or the destination when there is no turn left
+  const goal = coords[coords.length - 1];
+  const target = next && next.type !== 10 ? coords[next.wp] : goal;
+  const base = { remaining, offRouteM: best.dist, offRoute: best.dist > NAV.offRouteMeters, seg: best.seg, target };
+
+  if (remaining <= NAV.arriveMeters || toGoal <= NAV.arriveMeters) {
+    return { ...base, arrow: 'arrived', distToTurn: 0, cueId: 'arrived' };
+  }
   if (!next || next.type === 10) {
     return { ...base, arrow: 'straight', distToTurn: remaining, cueId: null };
   }

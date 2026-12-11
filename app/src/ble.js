@@ -9,6 +9,8 @@ import {
 } from './config';
 import { getMeta, setMeta } from './db';
 import { addMarkerHere } from './markers';
+import { getPrefs } from './prefs';
+import { buzz, buzzBraceletPattern } from './alert';
 
 // Talks to the vibration bracelet (Raspberry Pi Pico W running pi_sketch.ino).
 // Protocol (same as webapp/bracelet.html): write [pattern, intensity, repeat] as raw bytes.
@@ -60,7 +62,7 @@ let retryDelay = 2000;
 
 const manager = new BleManager({
   // lets iOS relaunch/restore the connection in the background
-  restoreStateIdentifier: 'pitrack-ble',
+  restoreStateIdentifier: 'derivator-ble',
   restoreStateFunction: (restored) => {
     const d = restored?.connectedPeripherals?.[0];
     if (d) attach(d).catch(() => {});
@@ -137,7 +139,7 @@ export async function scanAndConnect() {
   userDisconnected = false;
   if (!(await waitForPoweredOn(4000))) {
     setStatus('bluetooth-off');
-    return { ok: false, reason: 'Bluetooth is off or not allowed. Turn it on and allow PiTrack in Settings.' };
+    return { ok: false, reason: 'Bluetooth is off or not allowed. Turn it on and allow Derivator in Settings.' };
   }
   setStatus('scanning');
   return new Promise((resolve) => {
@@ -187,22 +189,40 @@ export async function autoConnect() {
 
 export const isConnected = () => status === 'connected' && !!device;
 
-async function onButtonPress() {
+/** True if a bracelet command will be felt: real bracelet, or the fake bracelet panel (Test tools). */
+export const canSignal = () => isConnected() || !!getPrefs().fakeBracelet;
+
+/**
+ * Mark a spot (red dot). One path for every button:
+ *   'bracelet' = Pico BOOTSEL (the Pico vibrates itself), 'volume' = phone volume-up, 'fake' = fake panel.
+ */
+export async function markSpot(source = 'bracelet') {
   const marker = await addMarkerHere().catch(() => null);
   lastEvent = { type: 'marker', msg: marker ? 'Marker saved' : 'Marker: no GPS position', at: Date.now() };
   emit();
+  if (source !== 'bracelet') buzz(marker ? 'tap' : 'warning', lastEvent.msg);
+  return marker;
 }
+const onButtonPress = () => markSpot('bracelet');
 
 /**
  * Send one command to the bracelet: [pattern, intensity, repeat].
- *   pattern   0 = stop, 1-9 = pattern (see BRACELET_PATTERN_NAMES)
+ *   pattern   0 = stop, 1-10 = pattern (see BRACELET_PATTERN_NAMES)
  *   intensity 0-100 %
  *   repeat    times to play, 0 = loop until the next command
  * Returns true if the write succeeded.
  */
 export async function sendCommand(pattern, intensity = BRACELET_DEFAULT_INTENSITY, repeat = 1) {
-  if (!isConnected()) return false;
   const bytes = [clampByte(pattern, 255), clampByte(intensity, 100), clampByte(repeat, 255)];
+  if (!isConnected()) {
+    if (!getPrefs().fakeBracelet) return false;
+    // Fake bracelet (Test tools): show it in the panel + feel it on the phone
+    const name = BRACELET_PATTERN_NAMES[bytes[0]] || `Pattern ${bytes[0]}`;
+    lastEvent = { type: 'fake', pattern: bytes[0], msg: bytes[0] ? `${name} ${bytes[1]} %` : name, at: Date.now() };
+    emit();
+    buzzBraceletPattern(bytes[0], name);
+    return true;
+  }
   const value = bytesToBase64(bytes);
   try {
     try {

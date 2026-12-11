@@ -3,11 +3,17 @@ import {
   View, Text, TextInput, Pressable, StyleSheet, ActivityIndicator, Keyboard, ScrollView,
 } from 'react-native';
 import * as Location from 'expo-location';
-import { C } from '../ui/theme';
+import { C, radius } from '../ui/theme';
 import { Header, StatusFooter } from '../ui/Chrome';
 import { searchPlaces, autocompletePlaces, fetchRoute, hasOrsKey } from '../nav';
+import { isJoystick } from '../prefs';
+import { getSimPos } from '../sim';
 
 async function getHere() {
+  if (isJoystick()) {
+    const s = await getSimPos(); // Test tools → Joystick: plan from the fake position
+    return { lat: s.lat, lon: s.lon };
+  }
   const { status } = await Location.requestForegroundPermissionsAsync();
   if (status !== 'granted') throw new Error('Location permission is needed to plan a route.');
   const p =
@@ -17,7 +23,7 @@ async function getHere() {
 }
 
 /** "Where to?" → pick a result → route preview → Start. */
-export default function PlanScreen({ ble, devMode, onPiMenu, onStart, footer }) {
+export default function PlanScreen({ header, onStart, footer }) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [plan, setPlan] = useState(null); // { dest, route }
@@ -116,7 +122,7 @@ export default function PlanScreen({ ble, devMode, onPiMenu, onStart, footer }) 
 
   return (
     <View style={styles.root}>
-      <Header ble={ble} devMode={devMode} onPiMenu={onPiMenu} />
+      <Header {...header} />
 
       <View style={styles.body}>
         <Text style={styles.title}>Where to?</Text>
@@ -180,9 +186,9 @@ export default function PlanScreen({ ble, devMode, onPiMenu, onStart, footer }) 
           style={({ pressed }) => [styles.startBtn, (pressed || loading === 'start') && { opacity: 0.7 }]}>
           <Text style={styles.startText}>{loading === 'start' ? 'Starting…' : 'Start'}</Text>
         </Pressable>
-      ) : (
-        <StatusFooter ble={ble} {...footer} />
-      )}
+      ) : footer ? (
+        <StatusFooter {...footer} />
+      ) : null}
     </View>
   );
 }
@@ -193,19 +199,19 @@ const styles = StyleSheet.create({
   title: { color: C.text, fontSize: 34, fontWeight: '600', letterSpacing: -0.5, marginBottom: 18 },
   inputWrap: { justifyContent: 'center' },
   input: {
-    backgroundColor: C.surface, color: C.text, fontSize: 17, borderRadius: 14,
+    borderWidth: 2, borderColor: C.line, color: C.text, fontSize: 17, ...radius,
     paddingHorizontal: 16, paddingVertical: 15, paddingRight: 44,
   },
   inputIcon: { position: 'absolute', right: 14 },
   clear: { color: C.muted, fontSize: 15 },
   error: { color: C.danger, fontSize: 14, marginTop: 12, lineHeight: 20 },
-  results: { marginTop: 8, maxHeight: 340, backgroundColor: C.surface, borderRadius: 14 },
+  results: { marginTop: 8, maxHeight: 340, borderWidth: 2, borderColor: C.line, ...radius },
   result: { paddingVertical: 12, paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: C.line },
   resultName: { color: C.text, fontSize: 16, fontWeight: '500' },
   resultSub: { color: C.muted, fontSize: 13, marginTop: 2 },
   center: { paddingTop: 40, alignItems: 'center' },
-  planCard: { marginTop: 20, backgroundColor: C.surface, borderRadius: 16, padding: 18 },
+  planCard: { marginTop: 20, borderWidth: 2, borderColor: C.line, ...radius, padding: 18 },
   planDest: { color: C.text, fontSize: 17, fontWeight: '500', lineHeight: 23 },
-  startBtn: { backgroundColor: C.text, borderRadius: 16, paddingVertical: 18, alignItems: 'center' },
+  startBtn: { backgroundColor: C.text, ...radius, paddingVertical: 18, alignItems: 'center' },
   startText: { color: C.bg, fontSize: 18, fontWeight: '600' },
 });

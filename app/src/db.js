@@ -8,7 +8,7 @@ let dbPromise = null;
 export function getDb() {
   if (!dbPromise) {
     dbPromise = (async () => {
-      const db = await SQLite.openDatabaseAsync('pitrack.db');
+      const db = await SQLite.openDatabaseAsync('derivator.db');
       await db.execAsync(`
         PRAGMA journal_mode = WAL;
         CREATE TABLE IF NOT EXISTS tracks (
@@ -55,6 +55,15 @@ export function getDb() {
 }
 
 // ---------- settings / meta ----------
+// SQLite allows only one transaction at a time on a connection. GPS updates, the joystick and the
+// screen can write at the same moment → queue transactions so they run one after another.
+let txQueue = Promise.resolve();
+function inTransaction(db, fn) {
+  const run = txQueue.then(() => db.withTransactionAsync(fn));
+  txQueue = run.catch(() => {});
+  return run;
+}
+
 export async function getMeta(key, fallback = null) {
   const db = await getDb();
   const row = await db.getFirstAsync('SELECT value FROM meta WHERE key = ?', key);
@@ -141,7 +150,7 @@ export async function getLastPoint(trackId) {
 
 export async function insertPoints(trackId, locations) {
   const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     for (const l of locations) {
       const c = l.coords;
       await db.runAsync(
@@ -200,7 +209,7 @@ export async function getStats() {
 export async function insertCells(cells, ts = Date.now()) {
   if (!cells.length) return;
   const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     for (const [x, y] of cells) {
       await db.runAsync('INSERT OR IGNORE INTO cells (x, y, first_ts) VALUES (?, ?, ?)', x, y, ts);
     }

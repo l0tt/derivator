@@ -4,11 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Bracelet test</title>
+<link rel="icon" type="image/png" href="img/favicon.png">
 <style>
   body { font-family: system-ui, sans-serif; max-width: 420px; margin: 20px auto; padding: 0 16px; }
   button { font-size: 16px; padding: 12px; margin: 4px 0; width: 100%; border-radius: 8px; border: 1px solid #888; background: #f4f4f4; }
   button:disabled { opacity: .4; }
-  #connect { background: #2563eb; color: #fff; border: none; }
+  #connect { background: #ffa900; color: #000; border: none; font-weight: 700; }
   #stop { background: #dc2626; color: #fff; border: none; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   label { display: block; margin: 14px 0 4px; font-weight: 600; }
@@ -34,13 +35,13 @@
 const SERVICE = "7a1e0001-5b6c-4d2e-9f10-6a7b8c9d0e1f";
 const COMMAND = "7a1e0002-5b6c-4d2e-9f10-6a7b8c9d0e1f";
 const NAMES = ["", "Short tap", "Double tap", "Triple fast", "Long buzz",
-               "Heartbeat", "Ramp up", "Ramp down", "Slow pulse", "Constant on"];
+               "Heartbeat", "Ramp up", "Ramp down", "Slow pulse", "Constant on", "Two long"];
 let cmd = null;
 
 const $ = id => document.getElementById(id);
 const status = t => $("status").textContent = t;
 
-// Build pattern buttons 1-9
+// Build pattern buttons 1-10
 NAMES.forEach((name, id) => {
   if (!id) return;
   const b = document.createElement("button");

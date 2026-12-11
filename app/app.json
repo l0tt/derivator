@@ -1,14 +1,14 @@
 {
   "expo": {
-    "name": "PiTrack",
-    "slug": "pitrack",
+    "name": "Derivator",
+    "slug": "derivator",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "com.lotti.pitrack",
+      "bundleIdentifier": "com.lotti.derivator",
       "infoPlist": {
         "UIBackgroundModes": [
           "location",
@@ -21,8 +21,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "PiTrack records your route in the background, even when the screen is locked.",
-          "locationWhenInUsePermission": "PiTrack records your route.",
+          "locationAlwaysAndWhenInUsePermission": "Derivator records your route in the background, even when the screen is locked.",
+          "locationWhenInUsePermission": "Derivator records your route.",
           "isIosBackgroundLocationEnabled": true
         }
       ],
@@ -33,12 +33,13 @@
           "modes": [
             "central"
           ],
-          "bluetoothAlwaysPermission": "PiTrack connects to your vibration bracelet over Bluetooth."
+          "bluetoothAlwaysPermission": "Derivator connects to your vibration bracelet over Bluetooth."
         }
       ],
       "expo-sqlite",
       "expo-dev-client",
-      "./plugins/withoutPushEntitlement"
+      "./plugins/withoutPushEntitlement",
+      "expo-font"
     ],
     "backgroundColor": "#0A0A0B",
     "splash": {

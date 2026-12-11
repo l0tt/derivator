@@ -16,6 +16,7 @@
 //               1 = short tap      2 = double tap     3 = triple fast
 //               4 = long buzz      5 = heartbeat      6 = ramp up
 //               7 = ramp down      8 = slow pulse     9 = constant on
+//              10 = two long
 //   intensity : 0-100 %   (optional, default 70)
 //   repeat    : how many times to play, 0 = loop until next command
 //               (optional, default 1)
@@ -35,9 +36,10 @@
 // ---------------- Clients ----------------
 // This sketch is the only bracelet-side code. Both clients use the protocol above:
 //   - webapp/bracelet.html  (Web Bluetooth test page: Chrome / Bluefy)
-//   - PiTrack app (app/)    finds the bracelet by its name "Bracelet"; UUIDs in app/src/config.js
+//   - Derivator app (app/)    finds the bracelet by its name "Bracelet"; UUIDs in app/src/config.js
 // Navigation cues sent by the app (70 %, played once):
 //   left = 1 short tap   right = 2 double tap   uturn = 4 long buzz   arrived = 5 heartbeat
+// Game "Signals" (random, minutes apart): one short = 1, one long = 4, two short = 2, two long = 10
 // The motor stops automatically when the phone disconnects.
 
 #include <BTstackLib.h>
@@ -151,6 +153,7 @@ bool playOnce(int pattern, int p) {
     case 7: return ramp(p, 30, 1000) && waitMs(300);               // ramp down
     case 8: return pulses(p, 300, 700, 1);                         // slow pulse
     case 9: setLevel(p); return waitMs(100);                       // constant on
+    case 10: return pulses(p, 700, 400, 2) && waitMs(300);         // two long
     default: setLevel(0); return waitMs(50);                       // stop / unknown
   }
 }

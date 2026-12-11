@@ -30,6 +30,13 @@ export function projectOnSegment(p, a, b) {
   return { dist: Math.sqrt(cx * cx + cy * cy), t };
 }
 
+/** Compass bearing from a to b in degrees (0 = north, 90 = east). Flat approximation – fine for short distances. */
+export function bearing(a, b) {
+  const dy = b.lat - a.lat;
+  const dx = (b.lon - a.lon) * Math.cos(toRad(a.lat));
+  return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+}
+
 /** Cumulative distance along a polyline: cum[i] = meters from start to coords[i]. */
 export function cumulative(coords) {
   const cum = [0];

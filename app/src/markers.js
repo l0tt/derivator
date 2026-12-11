@@ -1,7 +1,10 @@
-// Markers: places saved by pressing the button on the bracelet (Pico BOOTSEL).
+// Markers: places saved with the bracelet button (Pico BOOTSEL), the phone's volume-up (Phone only)
+// or the fake bracelet panel.
 // Stored on the phone only; shown as red dots and sent to the website with the QR save.
 import * as Location from 'expo-location';
 import { getActiveTrack, getLastPointWithTime, insertMarker } from './db';
+import { loadPrefs, isJoystick } from './prefs';
+import { getSimPos } from './sim';
 
 const FRESH_MS = 15000; // a GPS point from the running recording this recent is good enough
 
@@ -15,7 +18,13 @@ export async function addMarkerHere() {
     const p = await getLastPointWithTime(track.id);
     if (p && Date.now() - p.ts < FRESH_MS) pos = { lat: p.lat, lon: p.lon };
   }
-  // 2. otherwise ask the GPS (works in the background while recording)
+  // 2. joystick walk (Test tools): the fake position
+  await loadPrefs();
+  if (!pos && isJoystick()) {
+    const s = await getSimPos();
+    pos = { lat: s.lat, lon: s.lon };
+  }
+  // 3. otherwise ask the GPS (works in the background while recording)
   if (!pos) {
     try {
       const l =
